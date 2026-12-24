@@ -111,9 +111,9 @@
           }
         }
         // Held balls already skipped this step. Keep rolling while the magnet searches.
-        // Ground friction balances full tilt at about 0.4 m/s.
+        // Ground friction balances full tilt at about 1.2 m/s.
         if (roll && state.z<=groundHeight(state.x)+radius+1e-6 && Math.abs(state.vz)<0.01)
-          state.vx+=roll*1.25*h;
+          state.vx+=roll*3.75*h;
         state.vz-=9.81*h;
         state.vx*=Math.exp(-0.12*h);
         state.x+=state.vx*h;
