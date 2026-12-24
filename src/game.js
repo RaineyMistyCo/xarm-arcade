@@ -1,264 +1,351 @@
-'use strict';
-const $=id=>document.getElementById(id);
-const canvas=document.querySelector('canvas'),ctx=canvas.getContext('2d');
-const sim=XArmSimulator.createSimulator(MODEL_DATA);
-const sampler=ThrowVelocity.createThrowVelocitySampler();
-const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));
-const home=()=>({joint2:-.77,joint3:-.75,joint5:1.33});
-const keys=new Set();
-let view,draw,pose,angles,goal,physics,ball,target,pointer,mode='ready',previous;
-let score,hits,combo,level,time,flight,clock=0,particles=[],best=0,muted=false,zh=false,audio;
-try{best=Number(localStorage.getItem('xarm-best'))||0}catch{}
-const tr=(en,cn)=>zh?cn:en;
+(() => {
+  'use strict';
+  const model = window.MODEL_DATA;
+  if (!model) throw new Error('data/model_data.js could not be loaded.');
 
-function beep(freq,duration=.1,end=freq){
-  if(muted||!window.AudioContext)return;
-  audio??=new AudioContext();
-  if(audio.state==='suspended')audio.resume();
-  const osc=audio.createOscillator(),gain=audio.createGain(),now=audio.currentTime;
-  osc.type='triangle';osc.frequency.value=freq;
-  osc.frequency.exponentialRampToValueAtTime(end,now+duration);
-  gain.gain.value=.14;gain.gain.exponentialRampToValueAtTime(.001,now+duration);
-  osc.connect(gain);gain.connect(audio.destination);osc.start();osc.stop(now+duration);
-}
-function resize(){
-  const mobile=matchMedia('(max-width:740px) and (orientation:portrait)').matches;
-  view=mobile?{w:800,h:900,base:170,floor:675,scale:465}:{w:1200,h:580,base:253,floor:475,scale:595};
-  canvas.width=view.w*1.5;canvas.height=view.h*1.5;
-  ctx.setTransform(1.5,0,0,1.5,0,0);
-  draw=createArt(ctx,view);
-  if(physics){bounds();placeTarget()}
-}
-function bounds(){physics.setBounds(-view.base/view.scale,(view.w-view.base)/view.scale)}
-function placeTarget(){
-  const positions=[[.81,.47],[.75,.27],[.85,.56],[.69,.39],[.82,.32],[.74,.59]];
-  const [x,z]=positions[hits%positions.length];
-  target={x:(x*view.w-view.base)/view.scale,z,center:z,r:Math.max(.089,.144-(level-1)*.011),gold:hits%5===4};
-  if(view.h>view.w){target.center=target.z=z*1.42;target.x*=1.035}
-}
-function serve(){
-  flight=0;pointer=null;keys.clear();angles=home();goal={...angles};
-  pose=sim.poseRadians(angles);pose.source=angles;
-  const [x,,z]=pose.sites.link_tcp;
-  physics=BallPhysics.createBallPhysics({x,z:z-.061,radius:.038});
-  ball=physics.state;bounds();sampler.reset();
-}
-function reset(play){
-  score=hits=0;combo=level=1;time=90;particles=[];
-  serve();placeTarget();mode=play?'playing':'ready';ui();
-  if(play)beep(330,.23,880);
-}
-function hud(){
-  const seconds=Math.ceil(time),pad=n=>String(n).padStart(2,'0');
-  const data={score:String(score).padStart(6,'0'),best:String(best).padStart(6,'0'),
-    time:pad(Math.floor(seconds/60))+':'+pad(seconds%60),level:pad(level),combo:'×'+combo};
-  for(const [id,value] of Object.entries(data))if($(id).textContent!==value)$(id).textContent=value;
-  $('time').style.color=time<=10?'#ff708e':'';
-}
-function ui(){
-  hud();
-  document.documentElement.lang=zh?'zh-CN':'en';
-  document.querySelectorAll('[data-en]').forEach(el=>el.textContent=zh?el.dataset.zh:el.dataset.en);
-  $('lang').textContent=tr('中文','EN');
-  $('start').textContent=tr('START GAME','开始游戏');
-  $('start').style.display=mode==='ready'?'flex':'none';
-  $('pause').disabled=mode==='over'||mode==='ready';
-  $('pause').title=tr('Pause / resume','暂停 / 继续')+' (P)';
-  $('sound').title=(muted?tr('Unmute','开启声音'):tr('Mute','静音'))+' (M)';
-  $('help').title=tr('How to play','玩法说明');
-  for(const id of ['pause','sound','help'])$(id).setAttribute('aria-label',$(id).title);
-  $('waves').setAttribute('d',muted?'M16 9l6 6m0-6-6 6':'M16 9q3 3 0 6m3-9q6 6 0 12');
-  $('overlay').hidden=['playing','ready'].includes(mode);
-  if($('overlay').hidden)return;
-  const help=mode==='help',over=mode==='over';
-  $('title').textContent=help?tr('HOW TO PLAY','玩法说明'):over?tr("TIME'S UP",'时间到'):tr('PAUSED','暂停');
-  $('info').innerHTML=help?tr(
-    '<p>Throw the ball through the ring in 90 seconds. Chain hits for up to <strong>×5</strong>. Gold rings score double.</p><p><strong>Mouse / touch</strong> · Hold anywhere to grab. Flick up and right, then release while moving. The ball reloads after each shot.</p><p><strong>W / S</strong> shoulder · <strong>A / D</strong> elbow (or arrows)<br><strong>Q / E</strong> or scroll for wrist · Hold <strong>Space / Shift</strong> to grab. Swing with S + D, then release Space.</p><p>P / Esc pause · R restart · M mute</p>',
-    '<p>90 秒内把球投进光环。连续命中最高 <strong>5 倍</strong>，金环得分翻倍。</p><p><strong>鼠标 / 触屏</strong> · 按住任意位置吸球，向右上方挥动，趁移动时松开。每次投球后自动归位。</p><p><strong>W / S</strong> 控制肩部，<strong>A / D</strong> 控制肘部，也可用方向键。<strong>Q / E</strong> 或滚轮控制手腕。按住空格或 Shift 吸球，按 S + D 挥动时松开空格。</p><p>P / Esc 暂停 · R 重开 · M 静音</p>'):
-    tr('Score','得分')+' <strong>'+score+'</strong>　'+tr('Hits','命中')+' <strong>'+hits+'</strong>　'+tr('Best','最高分')+' <strong>'+best+'</strong>';
-  $('resume').textContent=help?tr('Got it','知道了'):over?tr('Play again','再玩一次'):tr('Resume','继续');
-  $('restart').style.display=over||help?'none':'grid';
-}
-function pause(){
-  if(mode==='help'){mode=previous;ui();return}
-  if(mode==='ready')return;
-  if(mode==='over')return;
-  mode=mode==='playing'?'paused':'playing';
-  clearInput();ui();
-}
-function clearInput(){
-  keys.clear();pointer=null;
-  if(ball.held){
-    physics.setMagnet(false);
-    ball.z=Math.max(ball.radius,ball.z-.061);
-    goal={...angles};
+  const simulator = window.XArmSimulator.createSimulator(model);
+  const count = simulator.count;
+  const state = {j2: null, j3: null, j5: null, dragPose:null};
+  const {shownLevel} = simulator;
+  const matrix = document.getElementById('matrix');
+  let pendingGridFrame=null,pendingGridDuration=140,lastDragSample=null;
+  function clearPendingGridFrame() {
+    if (pendingGridFrame!==null) cancelAnimationFrame(pendingGridFrame);
+    pendingGridFrame=null;
   }
-}
-function showHelp(){
-  if(mode==='help'){pause();return}
-  previous=mode;mode='help';clearInput();ui();
-}
-$('lang').onclick=()=>{zh=!zh;ui()};
-$('sound').onclick=()=>{muted=!muted;ui();beep(520)};
-$('help').onclick=showHelp;
-$('start').onclick=$('restart').onclick=()=>reset(true);
-$('resume').onclick=()=>mode==='over'?reset(true):pause();
-$('pause').onclick=pause;
-
-// Solve the shoulder and elbow in the simulator's X/Z plane. For a given
-// wrist angle the vector from elbow to tool is a single rigid segment.
-function steer(x,z){
-  const zero=sim.poseRadians({joint5:goal.joint5},{jointsOnly:true});
-  const a=zero.joints.joint2,b=zero.joints.joint3,c=zero.sites.link_tcp;
-  const u=Math.hypot(b[0]-a[0],b[2]-a[2]),v=Math.hypot(c[0]-b[0],c[2]-b[2]);
-  const alpha=Math.atan2(b[2]-a[2],b[0]-a[0]),beta=Math.atan2(c[2]-b[2],c[0]-b[0]);
-  z-=a[2];
-  const bend=-Math.acos(clamp((x*x+z*z-u*u-v*v)/(2*u*v),-1,1));
-  goal.joint3=clamp(beta-alpha-bend,-3.927,.19198);
-  goal.joint2=clamp(alpha-Math.atan2(z,x)+Math.atan2(v*Math.sin(bend),u+v*Math.cos(bend)),-2.059,2.0944);
-}
-function grab(){
-  if(mode!=='playing'||flight)return;
-  physics.setMagnet(true,pose.sites.link_tcp);
-  sampler.reset();sampler.push(clock*1000,ball.x,ball.z);beep(520,.11,920);
-}
-function launch(){
-  let {x,z}=sampler.velocity(clock*1000);
-  // Rightward swings get less assistance each level. Drops and backward
-  // throws stay unassisted. Faster throws keep their shorter flight time.
-  if(x>.35 && z>-.3 && target.x>ball.x){
-    x*=1.32;z*=1.32;
-    const travel=clamp((target.x-ball.x)/x,.21,.53);
-    const assist=Math.max(.31,.72-.07*(level-1));
-    x+=( (target.x-ball.x)/travel-x )*(assist+.05);
-    z+=( (target.z-ball.z)/travel+4.905*travel-z )*assist;
+  function selectGridPose(j2, j3, event) {
+    clearPendingGridFrame();
+    lastDragSample=event?.type==='pointerdown' ?
+      {pointerId:event.pointerId,time:event.timeStamp,j2,j3} : null;
+    if (state.j2 === j2 && state.j3 === j3 && state.dragPose===null) return;
+    state.dragPose=null;
+    state.j2 = j2;
+    state.j3 = j3;
+    update();
   }
-  return {x:clamp(x,-4,5),z:clamp(z,-4,4)};
-}
-function release(){
-  if(mode!=='playing'||pointer||keys.has(' ')||keys.has('shift')||!ball.magnet)return;
-  const held=ball.held;
-  physics.setMagnet(false,null,launch());
-  if(held){flight=.001;beep(410,.18,110)}
-}
-function move(e){
-  if(!pointer||pointer.id!==e.pointerId)return;
-  const factor=view.w/canvas.clientWidth/view.scale;
-  steer(clamp(pointer.x+(e.clientX-pointer.px)*factor,.08,.78),
-        clamp(pointer.z-(e.clientY-pointer.py)*factor,.075,.76));
-}
-canvas.onpointerdown=e=>{
-  if(e.button!==0||pointer||flight)return;
-  if(mode==='ready')reset(true);
-  if(mode!=='playing')return;
-  canvas.setPointerCapture(e.pointerId);
-  grab();
-  pointer={id:e.pointerId,x:ball.x,z:ball.z,px:e.clientX,py:e.clientY};
-};
-canvas.onpointermove=move;
-canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
-  if(pointer?.id===e.pointerId){pointer=null;release()}
-};
-canvas.onwheel=e=>{
-  e.preventDefault();
-  if(mode==='playing'&&!flight)goal.joint5=clamp(goal.joint5+Math.sign(e.deltaY)*.15,-1.69297,3.14159);
-};
-window.onkeydown=e=>{
-  const k=e.key.toLowerCase();
-  if(e.ctrlKey||e.altKey||e.metaKey||![' ','shift','arrowup','arrowdown','arrowleft','arrowright','w','a','s','d','q','e','r','m','p','escape','enter'].includes(k))return;
-  if(k==='enter'&&e.target.tagName==='BUTTON')return;
-  e.preventDefault();if(e.repeat)return;
-  if(k==='r')return reset(true);
-  if(k==='m')return $('sound').click();
-  if(k==='p'||k==='escape')return pause();
-  if(k==='enter')return mode==='ready'||mode==='over'?reset(true):pause();
-  if(mode==='ready')reset(true);
-  if(mode!=='playing'||flight)return;
-  keys.add(k);
-  if(k===' '||k==='shift')grab();
-};
-window.onkeyup=e=>{keys.delete(e.key.toLowerCase());release()};
-window.onblur=()=>{if(mode==='playing')pause()};
-
-function finish(hit){
-  if(hit){
-    const gain=100*combo*(target.gold?2:1);
-    score+=gain;hits++;combo=Math.min(5,combo+1);level=1+Math.floor(hits/3);
-    if(score>best){best=score;try{localStorage.setItem('xarm-best',best)}catch{}}
-    for(let i=0;i<38;i++){
-      particles.push({x:ball.x,z:ball.z,vx:Math.random()*1.5-.75,vz:Math.random()*1.6-.6,
-        life:.35+Math.random()*.42,c:['#ffda45','#fff','#6fffff','#ff78d2'][i%4]});
+  function dragGridPose(event) {
+    const first=gridButtons[0].button.getBoundingClientRect();
+    const last=gridButtons.at(-1).button.getBoundingClientRect();
+    const pose=window.GridInteraction.pointerToLevels(
+      event.clientX,event.clientY,first,last,count);
+    let duration=event.type==='pointerup' ? pendingGridDuration : 140;
+    if (lastDragSample && lastDragSample.pointerId===event.pointerId) {
+      const elapsed=event.timeStamp-lastDragSample.time;
+      if (elapsed>0 && elapsed<160) {
+        const distance=Math.hypot(pose.j2-lastDragSample.j2,pose.j3-lastDragSample.j3);
+        if (distance>0.01)
+          duration=Math.max(28,140/(1+distance*1000/elapsed/35));
+      }
     }
-    particles.push({x:ball.x,z:ball.z+.08,vx:0,vz:.24,text:'+'+gain,c:'#ffde47',life:.85});
-    beep(480+combo*70,.35,1450);placeTarget();
-  }else{combo=1;beep(180,.2,70)}
-  serve();
-}
-function step(dt){
-  clock+=dt;
-  time=Math.max(0,time-dt);
-  if(!time){mode='over';beep(600,.65,120);ui();return}
-  for(const p of particles){
-    p.life-=dt;p.x+=p.vx*dt;p.z+=p.vz*dt;if(!p.text)p.vz-=dt*2;
-  }
-  particles=particles.filter(p=>p.life>0);
-  if(level>1)target.z=target.center+Math.sin(clock*Math.min(4,1+level*.4))*.095;
-  if(flight){
-    flight+=dt;
-    physics.step(dt);
-    if(((ball.x-target.x)/(target.r*.56+ball.radius))**2+((ball.z-target.z)/(target.r+ball.radius*.6))**2<1)finish(true);
-    else if(ball.z<=ball.radius+.002||flight>1.3||ball.z>(view.floor+35)/view.scale)finish(false);
-    return;
-  }
-
-  const down=(...k)=>Number(k.some(v=>keys.has(v)));
-  goal.joint2=clamp(goal.joint2+dt*5.6*(down('s','arrowdown')-down('w','arrowup')),-2.059,2.0944);
-  goal.joint3=clamp(goal.joint3+dt*6.3*(down('a','arrowleft')-down('d','arrowright')),-3.927,.19198);
-  goal.joint5=clamp(goal.joint5+dt*4*(down('e')-down('q')),-1.69297,3.14159);
-  const next={};
-  for(const j in goal)next[j]=angles[j]+(goal[j]-angles[j])*(1-Math.exp(-dt*15));
-  if(Object.keys(next).every(j=>next[j]===angles[j])){
-    sampler.push(clock*1000,ball.x,ball.z);return;
-  }
-  const tcp=sim.poseRadians(next,{jointsOnly:true}).sites.link_tcp;
-  if(tcp[2]>.055&&tcp[2]<view.floor/view.scale-.04&&tcp[0]>physics.minX+.05){
-    angles=next;
-    if(ball.magnet)physics.step(dt,tcp);
-    else {ball.x=tcp[0];ball.z=Math.max(ball.radius,tcp[2]-.061)}
-  }else goal={...angles};
-  sampler.push(clock*1000,ball.x,ball.z);
-}
-function preview(){
-  const dots=[];
-  if(flight)return dots;
-  const v=launch();
-  if(!ball.held){
-    for(let i=1;i<19;i++){
-      const t=i/19;
-      dots.push({x:ball.x+(target.x-ball.x)*t,z:ball.z+(target.z-ball.z)*t+.78*t*(1-t)});
-    }
-  }else{
-    for(let i=1;i<20;i++){
-      const t=i*.029,z=ball.z+v.z*t-4.905*t*t;
-      if(z<0)break;
-      dots.push({x:ball.x+v.x*t,z});
+    lastDragSample=event.type==='pointerup' ? null :
+      {pointerId:event.pointerId,time:event.timeStamp,...pose};
+    state.dragPose=pose;
+    state.j2=Math.round(pose.j2);
+    state.j3=Math.round(pose.j3);
+    pendingGridDuration=duration;
+    if (event.type==='pointerup') {
+      clearPendingGridFrame();
+      update(duration);
+    } else if (pendingGridFrame===null) {
+      pendingGridFrame=requestAnimationFrame(()=>{
+        pendingGridFrame=null;
+        update(pendingGridDuration);
+      });
     }
   }
-  return dots;
-}
-let last=performance.now();
-function frame(now){
-  const elapsed=(now-last)/1000;last=now;
-  let dt=Math.min(.1,elapsed);
-  if(mode==='playing'){
-    time=Math.max(0,time-Math.max(0,elapsed-dt));
-    while(dt>0&&mode==='playing'){const h=Math.min(dt,1/120);step(h);dt-=h}
-    if(angles!==pose.source){pose=sim.poseRadians(angles);pose.source=angles}
-    hud();
+  const labels = document.getElementById('colLabels');
+  labels.innerHTML = '<span></span>' + Array.from({length:count}, (_, col) => `<span>${col}</span>`).join('');
+  const gridButtons = [];
+  for (let row = 0; row < count; row++) {
+    const line = document.createElement('div');
+    line.className = 'matrix-row';
+    line.innerHTML = `<span class="row-label">${shownLevel(row)}</span>`;
+    for (let col = 0; col < count; col++) {
+      const j3 = count - 1 - col;
+      const button = document.createElement('button');
+      button.type = 'button'; button.className = 'cell';
+      button.dataset.j2 = String(row);
+      button.dataset.j3 = String(j3);
+      button.title = `J3 ${shownLevel(j3)} · J2 ${shownLevel(row)}`;
+      button.setAttribute('aria-label', button.title);
+      button.addEventListener('click', event=>{
+        if (event.detail===0) selectGridPose(row,j3);
+      });
+      line.append(button);
+      gridButtons.push({row, j3, button});
+    }
+    matrix.append(line);
   }
-  target.points=100*combo*(target.gold?2:1);
-  draw(pose,ball,target,mode==='ready'?now/1000:clock,preview(),particles);
-  requestAnimationFrame(frame);
-}
-window.onresize=resize;
-resize();reset(false);requestAnimationFrame(frame);
+  window.GridInteraction.attachDragSelection(
+    matrix,selectGridPose,undefined,dragGridPose,setGridMagnet);
+
+  const j5List = document.getElementById('j5List');
+  const j5Buttons = [];
+  for (let level = count - 1; level >= 0; level--) {
+    const button = document.createElement('button');
+    button.type = 'button'; button.className = 'j5-cell';
+    button.textContent = String(level);
+    button.title = `J5 ${level}`;
+    button.setAttribute('aria-label', button.title);
+    button.addEventListener('click', () => { state.j5 = level; update(); });
+    j5List.append(button);
+    j5Buttons.push({level, button});
+  }
+
+  const canvas = document.getElementById('view');
+  const ctx = canvas.getContext('2d');
+  const homeJ5Level=Array.from({length:count},(_,level)=>level)
+    .reduce((best,level)=>Math.abs(simulator.levelAngle(5,level))<
+      Math.abs(simulator.levelAngle(5,best)) ? level : best,0);
+  window.J5Wheel.attachWheelSelection([canvas,matrix,j5List],{
+    count,
+    homeLevel:homeJ5Level,
+    getLevel:()=>state.j5,
+    setLevel:level=>{state.j5=level;update();}
+  });
+  let currentGeometry;
+  const ball=window.BallPhysics.createBallPhysics();
+  const throwVelocity=window.ThrowVelocity.createThrowVelocitySampler();
+  const heightRecord=window.HeightRecord.createHeightRecord();
+  const ballHeight=document.getElementById('ballHeight');
+  const ballPeak=document.getElementById('ballPeak');
+  const ballStatus=document.getElementById('ballStatus');
+  const ballRecord=document.getElementById('ballRecord');
+  let gripperVelocity={x:0,z:0};
+  function setGridMagnet(pressed) {
+    const wasHeld=ball.state.held;
+    const velocity=pressed ? gripperVelocity : throwVelocity.velocity(performance.now());
+    const result=ball.setMagnet(pressed,currentGeometry?.sites.link_tcp,velocity);
+    if (!pressed) throwVelocity.reset();
+    else if (!wasHeld && ball.state.held) {
+      throwVelocity.reset();
+      throwVelocity.push(performance.now(),ball.state.x,ball.state.z);
+    }
+    ballStatus.parentElement.classList.toggle('active',pressed);
+    ballStatus.textContent=pressed ?
+      (result==='held' ? '已吸住 · 向上挥臂时松手抛球' : '磁吸已开启 · 将夹爪移到小球附近') :
+      '按住网格靠近小球，向上挥臂时松手抛球';
+    draw();
+  }
+  for (const area of [canvas,matrix,j5List])
+    area.addEventListener('contextmenu',event=>event.preventDefault());
+  const trajectory=window.Trajectory.createTrajectory();
+  const trajectoryToggle=document.getElementById('trajectoryToggle');
+  document.getElementById('trajectoryClear').addEventListener('click',()=>{
+    trajectory.clear(currentGeometry?.sites.link_tcp);
+    draw();
+  });
+  trajectoryToggle.addEventListener('click',()=>{
+    if (trajectory.enabled) trajectory.disable();
+    else trajectory.enable(currentGeometry?.sites.link_tcp);
+    trajectoryToggle.querySelector('span').textContent=trajectory.enabled ? '隐藏轨迹' : '显示轨迹';
+    trajectoryToggle.setAttribute('aria-pressed',String(trajectory.enabled));
+    draw();
+  });
+  const gridAnalysis=window.GridAnalysis.createGridAnalysis(
+    simulator,window.SelfCollision,window.COLLISION_DATA);
+  function hull(points) {
+    const sorted = [...points].sort((a,b) => a.x-b.x || a.y-b.y);
+    const cross = (a,b,c) => (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+    const lower=[], upper=[];
+    for (const p of sorted) {while(lower.length>1 && cross(lower.at(-2),lower.at(-1),p)<=0)lower.pop();lower.push(p);}
+    for (let i=sorted.length-1;i>=0;i--) {const p=sorted[i];while(upper.length>1 && cross(upper.at(-2),upper.at(-1),p)<=0)upper.pop();upper.push(p);}
+    lower.pop();upper.pop();return lower.concat(upper);
+  }
+  function draw() {
+    if (!currentGeometry) return;
+    const box = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    const width = Math.max(1,Math.round(box.width*dpr)), height = Math.max(1,Math.round(box.height*dpr));
+    if (canvas.width!==width || canvas.height!==height) {canvas.width=width;canvas.height=height;}
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    const W=box.width,H=box.height;
+    if (!W || !H) return;
+    ctx.clearRect(0,0,W,H);
+    const scale=Math.min(W/2,H/1.26);
+    const originX=W/2, originY=H-0.18*scale;
+    ball.setBounds(-originX/scale,(W-originX)/scale);
+    const project=p=>({x:originX+p[0]*scale,y:originY-p[2]*scale});
+    const surfaceY=px=>originY-ball.groundHeight((px-originX)/scale)*scale;
+
+    const floorY=originY;
+    const step=scale*.2;
+    ctx.font='11px monospace';
+    ctx.textAlign='left';
+    ctx.beginPath();
+    for(let x=originX%step;x<W;x+=step) {
+      ctx.moveTo(x,0);ctx.lineTo(x,H);
+    }
+    for(let y=originY%step;y<H;y+=step) {
+      ctx.moveTo(0,y);ctx.lineTo(W,y);
+    }
+    ctx.lineWidth=1;ctx.strokeStyle='#203148';ctx.stroke();
+    for(let i=0;i<=5;i++) {
+      const y=originY-i*step;
+      if(y<85) continue;
+      ctx.fillStyle='#839ab4';ctx.fillText((i*.2).toFixed(1)+' m',9,y-6);
+    }
+    ctx.beginPath();ctx.moveTo(0,H);ctx.lineTo(0,surfaceY(0));
+    for (let px=1;px<W;px++) ctx.lineTo(px,surfaceY(px));
+    ctx.lineTo(W,surfaceY(W));ctx.lineTo(W,H);ctx.closePath();
+    ctx.fillStyle='#182739';ctx.fill();
+    ctx.beginPath();ctx.moveTo(0,surfaceY(0));
+    for (let px=1;px<W;px++) ctx.lineTo(px,surfaceY(px));
+    ctx.lineTo(W,surfaceY(W));
+    ctx.strokeStyle='#607a99';ctx.lineWidth=1.5;ctx.stroke();
+    ctx.strokeStyle='#2a3d54';ctx.lineWidth=1;ctx.beginPath();
+    for(let x=0;x<W;x+=10) {
+      ctx.moveTo(x,originY+2);ctx.lineTo(x-7,originY+9);
+    }
+    ctx.stroke();
+    const colors={base:'#7991aa',link1:'#a9becf',link2:'#f1f7ff',link3:'#c2d6ea',
+      link4:'#8daac9',link5:'#51dcc9',link6:'#b8d1e5'};
+    for (const part of currentGeometry.parts) {
+      const outline=hull(part.points.map(project));
+      if (outline.length<3) continue;
+      ctx.beginPath();ctx.moveTo(outline[0].x,outline[0].y);
+      for (let i=1;i<outline.length;i++)ctx.lineTo(outline[i].x,outline[i].y);
+      ctx.closePath();
+      const left=Math.min(...outline.map(p=>p.x)),right=Math.max(...outline.map(p=>p.x));
+      const metal=ctx.createLinearGradient(left,0,right,0);
+      metal.addColorStop(0,'#738ca6');
+      metal.addColorStop(.38,colors[part.name] || '#9ab2cc');
+      metal.addColorStop(1,'#607f9e');
+      ctx.fillStyle=metal;ctx.fill();
+      ctx.lineWidth=1.2;ctx.strokeStyle='#101f34';ctx.stroke();
+    }
+    if (currentGeometry.minMovingZ<0) {
+      ctx.fillStyle='rgba(203,62,58,.16)';ctx.fillRect(0,floorY,W,H-floorY);
+    }
+
+    const j=currentGeometry.joints;
+    ctx.setLineDash([5,5]);ctx.lineWidth=1.5;ctx.strokeStyle='#415b73';
+    const chain=['joint1','joint2','joint3','joint4','joint5','joint6'];
+    ctx.beginPath();chain.forEach((name,i)=>{const p=project(j[name]);i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);});
+    if (currentGeometry.sites.link_tcp) {const p=project(currentGeometry.sites.link_tcp);ctx.lineTo(p.x,p.y);}
+    ctx.stroke();ctx.setLineDash([]);
+    for (const name of ['joint2','joint3','joint5']) {
+      const p=project(j[name]);
+      const r=Math.max(6,scale*.038);
+      ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);
+      ctx.fillStyle='#20374b';ctx.fill();ctx.lineWidth=1.5;ctx.strokeStyle='#dbedff';ctx.stroke();
+      ctx.beginPath();ctx.arc(p.x,p.y,r*.48,0,Math.PI*2);
+      ctx.fillStyle='#57e3cf';ctx.fill();
+      ctx.font='bold 12px monospace';
+      const x=p.x+(name==='joint5'?r+6:-r-22);
+      ctx.lineWidth=3;ctx.strokeStyle='#111e30';
+      ctx.strokeText('J'+name.at(-1),x,p.y+4);
+      ctx.fillText('J'+name.at(-1),x,p.y+4);
+    }
+    if (currentGeometry.sites.link_tcp) {
+      const p=project(currentGeometry.sites.link_tcp);
+      ctx.beginPath();ctx.arc(p.x,p.y,5,0,Math.PI*2);ctx.fillStyle='#e15d4c';ctx.fill();
+      ctx.fillStyle='#ff9486';ctx.font='bold 12px "Segoe UI",sans-serif';ctx.fillText('TCP',p.x+9,p.y+3);
+    }
+    if (trajectory.enabled) {
+      ctx.fillStyle='#ff7567';
+      for (const segment of trajectory.segments) {
+        for (const [x,z] of segment) {
+          const p=project([x,0,z]);
+          ctx.beginPath();ctx.arc(p.x,p.y,3.5,0,Math.PI*2);ctx.fill();
+        }
+      }
+    }
+    const sphere=ball.state;
+    const center=project([sphere.x,0,sphere.z]);
+    const radius=Math.max(5,sphere.radius*scale);
+    if (sphere.magnet && !sphere.held && currentGeometry.sites.link_tcp &&
+        Math.hypot(sphere.x-currentGeometry.sites.link_tcp[0],
+          sphere.z-Math.max(sphere.radius,currentGeometry.sites.link_tcp[2]))<ball.magnetRange) {
+      const tcp=currentGeometry.sites.link_tcp;
+      const target=project([tcp[0],0,Math.max(sphere.radius,tcp[2])]);
+      ctx.beginPath();ctx.moveTo(center.x,center.y);ctx.lineTo(target.x,target.y);
+      ctx.setLineDash([3,4]);ctx.strokeStyle='rgba(178,127,27,.7)';
+      ctx.lineWidth=1.5;ctx.stroke();ctx.setLineDash([]);
+    }
+    ctx.beginPath();ctx.ellipse(center.x,surfaceY(center.x)+5,radius*1.15,3,0,0,Math.PI*2);
+    ctx.fillStyle='rgba(90,75,39,.16)';ctx.fill();
+    const shine=ctx.createRadialGradient(
+      center.x-radius*.35,center.y-radius*.4,1,center.x,center.y,radius);
+    shine.addColorStop(0,'#fff7bd');
+    shine.addColorStop(.55,'#f4cd53');
+    shine.addColorStop(1,'#d99b13');
+    ctx.beginPath();ctx.arc(center.x,center.y,radius,0,Math.PI*2);
+    ctx.shadowColor='#ffbc33';ctx.shadowBlur=12;ctx.fillStyle=shine;ctx.fill();ctx.shadowBlur=0;
+    ctx.lineWidth=1.5;ctx.strokeStyle='#ffdb6b';ctx.stroke();
+  }
+
+  const animator=window.MotionInterpolation.createJointAnimator(angles=>{
+    currentGeometry=simulator.poseRadians(angles);
+    trajectory.record(currentGeometry.sites.link_tcp);
+    draw();
+  },{durationMs:180});
+
+  let previousMetrics;
+  function update(motionDuration) {
+    const metrics=gridAnalysis.forJ5(state.j5);
+    for (const {row,j3,button} of gridButtons) {
+      const selected=row===state.j2 && j3===state.j3;
+      button.classList.toggle('selected',selected);
+      if (button.getAttribute('aria-pressed')!==String(selected))
+        button.setAttribute('aria-pressed',String(selected));
+      if (metrics===previousMetrics) continue;
+      const {lowest,contacts}=metrics[row*count+j3];
+      button.classList.toggle('ground',lowest<=0);
+      button.classList.toggle('self-contact',contacts.length>0);
+      button.title=`J3 ${shownLevel(j3)} · J2 ${shownLevel(row)} · 最低点 ${(lowest*1000).toFixed(1)} mm`+
+        (contacts.length ? ' · 自身碰撞' : '');
+      button.setAttribute('aria-label',button.title);
+    }
+    previousMetrics=metrics;
+    for (const {level,button} of j5Buttons) {
+      const selected=level===state.j5;
+      button.classList.toggle('selected',selected);
+      button.setAttribute('aria-pressed',String(selected));
+    }
+    function angleAtLevel(joint,level) {
+      if (level===null) return 0;
+      const lower=Math.floor(level),upper=Math.min(count-1,lower+1);
+      const start=simulator.levelAngle(joint,lower);
+      return start+(simulator.levelAngle(joint,upper)-start)*(level-lower);
+    }
+    animator.setTarget({
+      joint2:angleAtLevel(2,state.dragPose?.j2??state.j2),
+      joint3:angleAtLevel(3,state.dragPose?.j3??state.j3),
+      joint5:state.j5===null ? 0 : simulator.levelAngle(5,state.j5)
+    },motionDuration);
+  }
+  new ResizeObserver(draw).observe(canvas);
+  update();
+  let lastBallFrame=null,lastTcp=null;
+  function animateBall(time) {
+    const tcp=currentGeometry?.sites.link_tcp;
+    if (lastBallFrame!==null) {
+      const rawDt=Math.max(0,(time-lastBallFrame)/1000);
+      const dt=Math.min(rawDt,0.05);
+      const dx=tcp && lastTcp && rawDt>0 ? (tcp[0]-lastTcp[0])/rawDt : 0;
+      const dz=tcp && lastTcp && rawDt>0 ? (tcp[2]-lastTcp[1])/rawDt : 0;
+      gripperVelocity=Number.isFinite(dx) && Number.isFinite(dz) && Math.hypot(dx,dz)<=300 ?
+        {x:dx,z:dz} : {x:0,z:0};
+      const wasHeld=ball.state.held;
+      ball.step(dt,tcp,gripperVelocity);
+      if (!wasHeld && ball.state.held) throwVelocity.reset();
+      if (ball.state.held) throwVelocity.push(time,ball.state.x,ball.state.z);
+      else if (wasHeld) throwVelocity.reset();
+      if (wasHeld && !ball.state.held)
+        ballStatus.textContent='磁吸已开启 · 将夹爪抬回地面以上';
+    }
+    lastBallFrame=time;
+    lastTcp=tcp ? [tcp[0],tcp[2]] : null;
+    if (ball.state.held && ballStatus.textContent.startsWith('磁吸'))
+      ballStatus.textContent='已吸住 · 向上挥臂时松手抛球';
+    const record=heightRecord.update(time,ball.state);
+    ballHeight.textContent=String(record.currentMm);
+    ballPeak.textContent=String(record.bestMm);
+    ballRecord.hidden=record.badgeMm===null;
+    if (record.badgeMm!==null)
+      ballRecord.textContent=`新纪录 · ${record.badgeMm} mm`;
+    draw();
+    requestAnimationFrame(animateBall);
+  }
+  requestAnimationFrame(animateBall);
+})();

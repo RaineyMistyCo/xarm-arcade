@@ -1,85 +1,78 @@
-// Exercise the classic scripts with a simulated clock and input events.
-// Rendering, audio and browser layout need separate visual checks.
-const { test } = require('node:test');
+const test = require('node:test');
 const assert = require('node:assert/strict');
-const { readFileSync } = require('node:fs');
-const { join } = require('node:path');
+const {readFileSync} = require('node:fs');
+const {join} = require('node:path');
 const vm = require('node:vm');
 
-for (const portrait of [false, true]) {
-  test(portrait ? 'portrait round' : 'landscape round', () => {
+for (const pointerType of ['mouse', 'touch']) {
+  test(pointerType + ' grid drag picks up the ball and sets a flight record', () => {
+    const read = path => readFileSync(join(__dirname, '..', path), 'utf8');
+    const html = read('index.html');
     const elements = {};
-    const canvas = {
-      clientWidth: portrait ? 400 : 1200,
-      getContext: () => ({ setTransform() {} }),
-      setPointerCapture() {}
-    };
-    const browser = {
+    const noop = () => {};
+    const context = new Proxy({}, {get: (obj, key) => obj[key] ?? noop});
+    context.createLinearGradient = context.createRadialGradient = () => ({addColorStop: noop});
+    function element() {
+      return {
+        children: [], dataset: {}, attributes: {}, events: {},
+        classList: {toggle: noop},
+        append(child) { this.children.push(child); },
+        setAttribute(key, value) { this.attributes[key] = value; },
+        getAttribute(key) { return this.attributes[key]; },
+        addEventListener(type, fn) { this.events[type] = fn; },
+        closest() { return this; }, contains: () => true, setPointerCapture: noop,
+        getContext: () => context,
+        getBoundingClientRect() {
+          const left = (19 - this.dataset.j3) * 20, top = this.dataset.j2 * 20;
+          return {left, top, right: left + 20, bottom: top + 20, width: 480, height: 304};
+        }
+      };
+    }
+    for (const [,id] of html.matchAll(/ id="([^"]+)"/g)) elements[id] = element();
+    const {matrix, ballStatus, ballPeak, j5List} = elements;
+    ballStatus.parentElement = element();
+    let time = 0;
+    const frames = new Set();
+    const scope = {
       document: {
-        documentElement: {},
-        getElementById: id => elements[id] ??= {
-          style: {}, setAttribute() {}, click() { this.onclick(); }
-        },
-        querySelector: () => canvas,
-        querySelectorAll: () => []
+        getElementById: id => elements[id], createElement: element,
+        elementFromPoint: (x,y) => matrix.children[Math.floor(y/20)].children[Math.floor(x/20)]
       },
-      localStorage: { getItem() {}, setItem(key, value) { this.best = value; } },
-      matchMedia: () => ({ matches: portrait }),
-      requestAnimationFrame() {},
-      createArt: () => () => {},
-      performance: { now: () => 0 }
+      performance: {now: () => time},
+      ResizeObserver: class { observe() {} },
+      requestAnimationFrame(fn) { frames.add(fn); return fn; },
+      cancelAnimationFrame(fn) { frames.delete(fn); }
     };
-    browser.window = browser;
-    const context = vm.createContext(browser);
-    const run = source => vm.runInContext(source, context);
-    for (const file of ['data/model_data', 'src/simulator', 'src/ball_physics', 'src/throw_velocity', 'src/game']) {
-      run(readFileSync(join(__dirname, '..', file + '.js'), 'utf8'));
-    }
-    const key = key => ({ key, target: {}, preventDefault() {} });
-    const tick = count => run(`for(let i=0;i<${count} && mode==='playing';i++)step(1/120)`);
-    function flick(dx, dy) {
-      const event = { button: 0, pointerId: 1, clientX: 0, clientY: 0 };
-      canvas.onpointerdown(event);
-      const scale = (portrait ? 1/3 : 1) / 8;
-      for (let i = 1; i <= 8; i++) {
-        canvas.onpointermove({ ...event, clientX: dx*i*scale, clientY: -dy*i*scale });
-        tick(2);
+    scope.window = scope;
+    vm.createContext(scope);
+    for (const [,path] of html.matchAll(/script src="([^"]+)"/g))
+      vm.runInContext(read(path), scope, {filename:path});
+    function tick(count) {
+      for (let i=0; i<count; i++) {
+        time += 16;
+        const pending = [...frames];
+        frames.clear();
+        pending.forEach(fn => fn(time));
       }
-      canvas.onpointerup(event);
-      tick(130);
     }
-    elements.start.click();
-    for (const input of [' ', 's', 'd']) browser.onkeydown(key(input));
-    assert.ok(run('ball.held'));
-    tick(19);
-    browser.onkeyup(key(' '));
-    tick(120);
-    assert.equal(run('score'), 100);
-    flick(180, 70);
-    assert.equal(run('score'), 300);
-    flick(0, 0);
-    assert.equal(run('combo'), 1);
-    flick(180, 100);
-    flick(180, 100);
-    assert.ok(run('target.gold'));
-    flick(180, 100);
-    assert.equal(run('score'), 1200);
-    assert.equal(run('level'), 2);
-    assert.equal(browser.localStorage.best, 1200);
-    browser.onkeydown(key('p'));
-    assert.equal(run('mode'), 'paused');
-    browser.onkeydown(key('Escape'));
-    assert.equal(run('mode'), 'playing');
-    elements.lang.click();
-    elements.help.click();
-    assert.equal(elements.title.textContent, '玩法说明');
-    elements.resume.click();
-    tick(11000);
-    assert.equal(run('mode'), 'over');
-    browser.onkeydown(key('r'));
-    assert.ok(run('score===0 && time===90 && best===1200'));
-    canvas.onwheel({ preventDefault() {}, deltaY: 1 });
-    tick(30);
-    assert.ok(run('angles.joint5>1.4'));
+    function pointer(type, col) {
+      matrix.events[type]({type, pointerType, pointerId:1, button:0, buttons:1,
+        clientX:20*col+10, clientY:170, timeStamp:time, preventDefault:noop});
+    }
+    assert.equal(matrix.children.length, 20);
+    assert.ok(matrix.children.every(row => row.children.length === 20));
+    assert.equal(j5List.children.length, 20);
+    pointer('pointerdown', 1);
+    tick(15);
+    assert.match(ballStatus.textContent, /已吸住/);
+    for (let col=2; col<=9; col++) {
+      pointer('pointermove', col);
+      tick(1);
+    }
+    assert.equal(ballPeak.textContent, '0');
+    pointer('pointerup', 9);
+    tick(20);
+    assert.ok(Number(ballPeak.textContent) > 1200, ballPeak.textContent);
+    assert.equal(elements.ballRecord.hidden, false);
   });
 }

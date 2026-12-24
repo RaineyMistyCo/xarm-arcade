@@ -1,0 +1,27 @@
+const assert=require('node:assert/strict');
+const {createTrajectory}=require('../src/trajectory');
+
+const trail=createTrajectory({minDistance:0.001});
+const at=x=>[x,0,0.2];
+assert.equal(trail.record(at(0)),false);
+trail.enable(at(0));
+assert.equal(trail.record(at(0.0005)),false);
+assert.equal(trail.record(at(0.01)),true);
+assert.deepEqual(trail.segments,[[[0,0.2],[0.01,0.2]]]);
+trail.disable();
+assert.equal(trail.record(at(0.02)),false);
+trail.enable(at(0.02));
+trail.record(at(0.03));
+assert.deepEqual(trail.segments[1],[[0.02,0.2],[0.03,0.2]]);
+trail.clear(at(0.04));
+assert.deepEqual(trail.segments,[[[0.04,0.2]]]);
+trail.disable();
+trail.clear();
+assert.deepEqual(trail.segments,[]);
+const frameTrail=createTrajectory();
+frameTrail.enable(at(0));
+assert.equal(frameTrail.record(at(0)),false);
+assert.equal(frameTrail.record(at(0.0001)),true);
+assert.equal(frameTrail.record(at(0.0002)),true);
+assert.equal(frameTrail.segments[0].length,3);
+console.log('Trajectory tests passed');

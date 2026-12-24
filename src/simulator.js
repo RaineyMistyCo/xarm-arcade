@@ -76,8 +76,7 @@
           }
         }
         for (const site of node.sites || []) result.sites[site.name] = pointAt(frame, site.pos);
-        // Steering only needs joint origins and the tool center.
-        for (const geom of options.jointsOnly ? [] : node.meshes) {
+        for (const geom of node.meshes) {
           const geomFrame = compose(frame, geom.pos, geom.quat);
           const cloud = model.clouds[geom.name];
           if (!cloud) throw new Error(`Missing mesh cloud: ${geom.name}`);
