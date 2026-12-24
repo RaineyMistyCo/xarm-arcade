@@ -8,7 +8,7 @@
   function medalFor(mm,previousMm) {
     if (mm<=1200) return null;
     if (mm>previousMm) return 'gold';
-    if (mm*10>=previousMm*9) return 'silver';
+    if (mm*10>=previousMm*8) return 'silver';
     if (mm*10>=previousMm*6) return 'bronze';
     return null;
   }

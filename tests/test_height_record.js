@@ -19,11 +19,11 @@ test('all medals require more than 1200 mm, without suppressing records',()=>{
   }
 });
 
-test('a single ascent upgrades at 60%, 90% and strictly above the old record',()=>{
+test('a single ascent upgrades at 60%, 80% and strictly above the old record',()=>{
   const record=createHeightRecord();
   record.startThrow(ball(0,2,2500));
-  for (const [mm,medal] of [[1499,null],[1500,'bronze'],[2249,'bronze'],
-      [2250,'silver'],[2500,'silver'],[2501,'gold'],[2630,'gold']]) {
+  for (const [mm,medal] of [[1499,null],[1500,'bronze'],[1750,'bronze'],[1999,'bronze'],
+      [2000,'silver'],[2500,'silver'],[2501,'gold'],[2630,'gold']]) {
     const result=record.update(mm,ball(mm,1,Math.max(mm,2500)));
     assert.equal(result.medal,medal);
     assert.equal(result.badgeMm,medal ? mm : null);

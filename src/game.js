@@ -121,7 +121,7 @@
   });
   let currentGeometry;
   const ball=window.BallPhysics.createBallPhysics();
-  const readTilt=window.Tilt.createReader(window);
+  const readTilt=window.Tilt.createReader(window,document.getElementById('enableTilt'));
   const throwVelocity=window.ThrowVelocity.createThrowVelocitySampler();
   const heightRecord=window.HeightRecord.createHeightRecord();
   const ballHeight=document.getElementById('ballHeight');
@@ -135,7 +135,6 @@
   }
   updateMagnetIcon();
   const ballRecord=document.getElementById('ballRecord');
-  const medalLabels={bronze:'铜牌',silver:'银牌',gold:'新纪录'};
   let gripperVelocity={x:0,z:0};
   function setGridMagnet(pressed) {
     const wasHeld=ball.state.held;
@@ -339,7 +338,7 @@
     ballRecord.hidden=!record.medal;
     if (record.medal) {
       if (ballRecord.dataset.medal!==record.medal) ballRecord.dataset.medal=record.medal;
-      ballRecord.textContent=`${medalLabels[record.medal]} · ${record.badgeMm} mm`;
+      ballRecord.textContent=`${record.medal==='gold' ? '新纪录 · ' : ''}${record.badgeMm} mm`;
     }
     draw();
     requestAnimationFrame(animateBall);
