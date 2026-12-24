@@ -10,7 +10,8 @@ for (const pointerType of ['mouse', 'touch']) {
     const html = read('index.html');
     const elements = {};
     const noop = () => {};
-    const context = new Proxy({}, {get: (obj, key) => obj[key] ?? noop});
+    let ballY;
+    const context = new Proxy({arc(x,y){ ballY=y; }}, {get: (obj, key) => obj[key] ?? noop});
     context.createLinearGradient = context.createRadialGradient = () => ({addColorStop: noop});
     function element() {
       return {
@@ -84,11 +85,23 @@ for (const pointerType of ['mouse', 'touch']) {
     }
     assert.equal(ballPeak.textContent, '0');
     pointer('pointerup', 9);
+    elements.controls.events.click({detail:1});
     assert.equal(magnet.dataset.state, 'idle');
     tick(20);
     assert.ok(Number(ballPeak.textContent) > 1200, ballPeak.textContent);
     assert.equal(elements.ballRecord.hidden, false);
     assert.equal(elements.ballRecord.dataset.medal, 'gold');
     assert.equal(elements.ballRecord.textContent, '新纪录 · ' + ballPeak.textContent + ' mm');
+    assert.ok(Math.abs(ballY-304*0.54)<1e-6,'camera follows the released ball');
+    const peak=Number(ballPeak.textContent);
+    if (pointerType==='touch') {
+      elements.controls.events.pointerdown({pointerType});
+    } else {
+      j5List.events.wheel({deltaX:0,deltaY:1,deltaMode:0,preventDefault:noop});
+    }
+    assert.ok(ballY<0,'controller input restores the arm immediately');
+    tick(2);
+    assert.ok(ballY<0,'the same flight does not restart tracking');
+    assert.ok(Number(ballPeak.textContent)>=peak);
   });
 }

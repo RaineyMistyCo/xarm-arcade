@@ -14,6 +14,7 @@
       event.preventDefault();
       const units=event.deltaY/(event.deltaMode===1?3:event.deltaMode===2?1:100);
       if (!Number.isFinite(units) || units===0) return;
+      options.onInput?.();
       if (remainder && Math.sign(remainder)!==Math.sign(units)) remainder=0;
       remainder+=units;
       const steps=Math.trunc(remainder);

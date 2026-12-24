@@ -8,6 +8,16 @@
   const state = {j2: null, j3: null, j5: null, dragPose:null};
   const {shownLevel} = simulator;
   const matrix = document.getElementById('matrix');
+  const controls = document.getElementById('controls');
+  const camera = window.FlightView.createCamera();
+  const drawGraffiti = window.FlightView.createGraffiti(window.GRAFFITI);
+  function showArm() {
+    if (camera.reset()) draw();
+  }
+  // Capture the initial contact, including axis labels and gaps between buttons.
+  controls.addEventListener('pointerdown',showArm,true);
+  // Ignore the click synthesized after the throwing pointer is released.
+  controls.addEventListener('click',event=>{ if (event.detail===0) showArm(); },true);
   let pendingGridFrame=null,pendingGridDuration=140,lastDragSample=null;
   function clearPendingGridFrame() {
     if (pendingGridFrame!==null) cancelAnimationFrame(pendingGridFrame);
@@ -115,6 +125,7 @@
       Math.abs(simulator.levelAngle(5,best)) ? level : best,0);
   window.J5Wheel.attachWheelSelection([canvas,matrix,j5List],{
     count,
+    onInput:showArm,
     homeLevel:homeJ5Level,
     getLevel:()=>state.j5,
     setLevel:level=>{state.j5=level;update();}
@@ -140,7 +151,11 @@
     const wasHeld=ball.state.held;
     const velocity=pressed ? gripperVelocity : throwVelocity.velocity(performance.now());
     ball.setMagnet(pressed,currentGeometry?.sites.link_tcp,velocity);
-    if (!pressed && wasHeld) heightRecord.startThrow(ball.state);
+    if (pressed) camera.reset();
+    if (!pressed && wasHeld) {
+      heightRecord.startThrow(ball.state);
+      camera.launch(ball.state);
+    }
     if (!pressed) throwVelocity.reset();
     else if (!wasHeld && ball.state.held) {
       throwVelocity.reset();
@@ -162,38 +177,7 @@
     for (let i=sorted.length-1;i>=0;i--) {const p=sorted[i];while(upper.length>1 && cross(upper.at(-2),upper.at(-1),p)<=0)upper.pop();upper.push(p);}
     lower.pop();upper.pop();return lower.concat(upper);
   }
-  function draw() {
-    if (!currentGeometry) return;
-    const box = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
-    const width = Math.max(1,Math.round(box.width*dpr)), height = Math.max(1,Math.round(box.height*dpr));
-    if (canvas.width!==width || canvas.height!==height) {canvas.width=width;canvas.height=height;}
-    ctx.setTransform(dpr,0,0,dpr,0,0);
-    const W=box.width,H=box.height;
-    if (!W || !H) return;
-    ctx.clearRect(0,0,W,H);
-    const scale=Math.min(W/2,H/1.26);
-    const originX=W/2, originY=H-0.18*scale;
-    ball.setBounds(-originX/scale,(W-originX)/scale);
-    const project=p=>({x:originX+p[0]*scale,y:originY-p[2]*scale});
-    const surfaceY=px=>originY-ball.groundHeight((px-originX)/scale)*scale;
-
-    const floorY=originY;
-    const step=scale*.2;
-    ctx.font='11px '+font;
-    ctx.textAlign='left';
-    ctx.beginPath();
-    for(let x=originX%step;x<W;x+=step) {
-      ctx.moveTo(x,0);ctx.lineTo(x,H);
-    }
-    for(let y=originY%step;y<H;y+=step) {
-      ctx.moveTo(0,y);ctx.lineTo(W,y);
-    }
-    ctx.lineWidth=1;ctx.strokeStyle=palette.grid;ctx.stroke();
-    for(let i=0;i<=5;i++) {
-      const y=originY-i*step;
-      if(y<85) continue;
-      ctx.fillStyle=palette.steel;ctx.fillText((i*.2).toFixed(1)+' m',9,y-6);
-    }
+  function drawFloor(W,H,originY,surfaceY) {
     ctx.beginPath();ctx.moveTo(0,H);ctx.lineTo(0,surfaceY(0));
     for (let px=1;px<W;px++) ctx.lineTo(px,surfaceY(px));
     ctx.lineTo(W,surfaceY(W));ctx.lineTo(W,H);ctx.closePath();
@@ -207,6 +191,9 @@
       ctx.moveTo(x,originY+2);ctx.lineTo(x-7,originY+9);
     }
     ctx.stroke();
+  }
+
+  function drawArm(project,scale,floorY,W,H) {
     for (const part of currentGeometry.parts) {
       const outline=hull(part.points.map(project));
       if (outline.length<3) continue;
@@ -221,7 +208,7 @@
       ctx.fillStyle=metal;ctx.fill();
       ctx.lineWidth=1;ctx.strokeStyle=palette.stage;ctx.stroke();
     }
-    if (currentGeometry.minMovingZ<0) {
+    if (currentGeometry.minMovingZ<0 && floorY<H) {
       ctx.fillStyle=palette.contactEdge+'40';ctx.fillRect(0,floorY,W,H-floorY);
     }
 
@@ -249,6 +236,43 @@
       ctx.beginPath();ctx.arc(p.x,p.y,5,0,Math.PI*2);ctx.fillStyle=palette.tcp;ctx.fill();
       ctx.fillText('TCP',p.x+9,p.y+3);
     }
+  }
+
+  function draw() {
+    if (!currentGeometry) return;
+    const box = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+    const width = Math.max(1,Math.round(box.width*dpr)), height = Math.max(1,Math.round(box.height*dpr));
+    if (canvas.width!==width || canvas.height!==height) {canvas.width=width;canvas.height=height;}
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+    const W=box.width,H=box.height;
+    if (!W || !H) return;
+    ctx.clearRect(0,0,W,H);
+    const view=camera.view(W,H,ball.state);
+    const {scale,originX,originY}=view;
+    ball.setBounds(-originX/scale,(W-originX)/scale);
+    const project=p=>({x:originX+p[0]*scale,y:originY-p[2]*scale});
+    const surfaceY=px=>originY-ball.groundHeight((px-originX)/scale)*scale;
+
+    const step=scale*.2;
+    ctx.font='11px '+font;
+    ctx.textAlign='left';
+    ctx.beginPath();
+    for(let x=originX%step;x<W;x+=step) {
+      ctx.moveTo(x,0);ctx.lineTo(x,H);
+    }
+    for(let y=originY%step;y<H;y+=step) {
+      ctx.moveTo(0,y);ctx.lineTo(W,y);
+    }
+    ctx.lineWidth=1;ctx.strokeStyle=palette.grid;ctx.stroke();
+    drawGraffiti(ctx,view,W,H);
+    const firstTick=Math.max(0,Math.ceil((originY-H)/step));
+    for(let i=firstTick;i<=Math.floor(originY/step);i++) {
+      const y=originY-i*step;
+      if(y<85) continue;
+      ctx.fillStyle=palette.steel;ctx.fillText((i*.2).toFixed(1)+' m',9,y-6);
+    }
+    if (originY-scale*.08<=H) drawFloor(W,H,originY,surfaceY);
+    if (originY-armTop*scale<=H+20) drawArm(project,scale,originY,W,H);
     const sphere=ball.state;
     const center=project([sphere.x,0,sphere.z]);
     const radius=Math.max(5,sphere.radius*scale);
@@ -273,8 +297,12 @@
     ctx.lineWidth=1.5;ctx.strokeStyle=palette.goldLight;ctx.stroke();
   }
 
+  let armTop=0;
   const animator=window.MotionInterpolation.createJointAnimator(angles=>{
     currentGeometry=simulator.poseRadians(angles);
+    armTop=Math.max(0,currentGeometry.sites.link_tcp[2]);
+    for (const part of currentGeometry.parts)
+      for (const point of part.points) armTop=Math.max(armTop,point[2]);
     draw();
   },{durationMs:180});
 
@@ -326,6 +354,8 @@
         {x:dx,z:dz} : {x:0,z:0};
       const wasHeld=ball.state.held;
       ball.step(dt,tcp,gripperVelocity,readTilt());
+      if (ball.state.held || (ball.state.vz===0 && ball.state.z<=ball.groundHeight(ball.state.x)+ball.state.radius))
+        camera.reset();
       if (!wasHeld && ball.state.held) throwVelocity.reset();
       if (ball.state.held) throwVelocity.push(time,ball.state.x,ball.state.z);
       else if (wasHeld) throwVelocity.reset();
