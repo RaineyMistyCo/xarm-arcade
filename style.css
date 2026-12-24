@@ -82,10 +82,10 @@ h1 svg{width:1.45em;height:1.45em;color:var(--accent);stroke-width:2.6}
 #enableTilt[hidden]{display:none}
 #enableTilt svg{width:24px;height:24px}
 #enableTilt[data-error]{color:var(--contact-text)}
-#magnet{width:24px;height:24px;overflow:visible;color:var(--steel)}
-#magnet .pull-lines{display:none}
-#magnet[data-state="active"],#magnet[data-state="held"]{color:var(--accent)}
-#magnet[data-state="held"] .pull-lines{display:block}
+.magnet{width:24px;height:24px;overflow:visible;color:var(--steel)}
+.magnet .bolt{display:none}
+.magnet[data-state="active"],.magnet[data-state="held"]{color:var(--accent)}
+.magnet[data-state="held"] .bolt{display:block}
 button{font:inherit;color:inherit;cursor:pointer;padding:0;justify-content:center;border:var(--stroke) solid var(--line)}
 button:focus-visible{outline:2px solid var(--text);outline-offset:1px}
 .stage{grid-area:stage;position:relative;overflow:hidden;background:var(--stage);border:var(--stroke) solid var(--line);border-radius:var(--radius)}
