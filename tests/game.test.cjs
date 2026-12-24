@@ -40,6 +40,7 @@ for (const pointerType of ['mouse', 'touch']) {
         return tokens.get(name);
       }}),
       document: {
+        events:{}, addEventListener(type,fn) { this.events[type]=fn; },
         getElementById: id => elements[id], createElement: element,
         elementFromPoint: (x,y) => matrix.children[Math.floor(y/20)].children[Math.floor(x/20)]
       },
@@ -52,6 +53,11 @@ for (const pointerType of ['mouse', 'touch']) {
     vm.createContext(scope);
     for (const [,path] of html.matchAll(/script src="([^"]+)"/g))
       vm.runInContext(read(path), scope, {filename:path});
+    for (const type of ['selectstart','contextmenu','copy']) {
+      let prevented=false;
+      scope.document.events[type]({preventDefault(){ prevented=true; }});
+      assert.ok(prevented,type);
+    }
     function tick(count) {
       for (let i=0; i<count; i++) {
         time += 16;

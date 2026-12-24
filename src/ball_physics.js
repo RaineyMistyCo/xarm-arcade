@@ -83,6 +83,7 @@
       const count=Math.max(1,Math.ceil(elapsed/(1/120)));
       const h=elapsed/count;
       const target=targetPoint(tcp);
+      const roll=Number.isFinite(tilt) ? clamp(tilt,-1,1) : 0;
       for (let i=0;i<count;i++) {
         if (state.held && target && tcp[2]<-floorBreakDepth) {
           state.held=false;
@@ -109,13 +110,10 @@
             state.vz+=acceleration*dz/distance*h;
           }
         }
-        // Only nudge a settled ball. Never clamp the momentum of a throw.
-        if (!state.magnet && Number.isFinite(tilt) && tilt!==0 &&
-            state.z<=groundHeight(state.x)+radius+1e-6 && Math.abs(state.vz)<0.01) {
-          const direction=clamp(tilt,-1,1);
-          if (state.vx*Math.sign(direction)<0.16)
-            state.vx+=direction*0.5*h;
-        }
+        // Held balls already skipped this step. Keep rolling while the magnet searches.
+        // Ground friction balances full tilt at about 0.4 m/s.
+        if (roll && state.z<=groundHeight(state.x)+radius+1e-6 && Math.abs(state.vz)<0.01)
+          state.vx+=roll*1.25*h;
         state.vz-=9.81*h;
         state.vx*=Math.exp(-0.12*h);
         state.x+=state.vx*h;

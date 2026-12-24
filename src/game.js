@@ -149,8 +149,9 @@
     updateMagnetIcon();
     draw();
   }
-  for (const area of [canvas,matrix,j5List])
-    area.addEventListener('contextmenu',event=>event.preventDefault());
+  // Suppress long-press selection without canceling touch or pointer gestures.
+  for (const type of ['selectstart','contextmenu','copy'])
+    document.addEventListener(type,event=>event.preventDefault());
   const gridAnalysis=window.GridAnalysis.createGridAnalysis(
     simulator,window.SelfCollision,window.COLLISION_DATA);
   function hull(points) {

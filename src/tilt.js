@@ -6,12 +6,13 @@
   'use strict';
 
   const rad=Math.PI/180;
+  const deadZone=7,fullTilt=50;
   // Project gravity onto the screen's horizontal axis, including landscape.
   function fromGravity(right,down,angle) {
     const slope=right*Math.cos(angle*rad)+down*Math.sin(angle*rad);
     const degrees=Math.asin(Math.min(1,Math.abs(slope)))/rad;
-    if (degrees<=5) return 0;
-    return Math.sign(slope)*Math.min(1,(degrees-5)/17);
+    if (degrees<=deadZone) return 0;
+    return Math.sign(slope)*Math.min(1,(degrees-deadZone)/(fullTilt-deadZone));
   }
 
   function response(beta,gamma,angle) {
@@ -54,7 +55,7 @@
         if (iphone) lastPrimary=Date.now();
         const scale=(iphone || z<0 ? -1 : 1)/length;
         const next=fromGravity(-x*scale,y*scale,angle());
-        sample(value+(next-value)*0.2);
+        sample(next===0 ? 0 : value+(next-value)*0.2);
       });
       win.document.addEventListener('visibilitychange',()=>{
         value=0;
