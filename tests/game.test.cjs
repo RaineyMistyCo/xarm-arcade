@@ -29,11 +29,16 @@ for (const pointerType of ['mouse', 'touch']) {
       };
     }
     for (const [,id] of html.matchAll(/ id="([^"]+)"/g)) elements[id] = element();
-    const {matrix, ballStatus, ballPeak, j5List} = elements;
-    ballStatus.parentElement = element();
+    const {matrix, magnet, ballPeak, j5List} = elements;
     let time = 0;
     const frames = new Set();
+    const tokens = new Map([...read('style.css').matchAll(/(--[\w-]+):([^;]+);/g)]
+      .map(([,name,value]) => [name,value]));
     const scope = {
+      getComputedStyle: () => ({getPropertyValue(name) {
+        assert.ok(tokens.has(name), 'Missing canvas style ' + name);
+        return tokens.get(name);
+      }}),
       document: {
         getElementById: id => elements[id], createElement: element,
         elementFromPoint: (x,y) => matrix.children[Math.floor(y/20)].children[Math.floor(x/20)]
@@ -62,15 +67,18 @@ for (const pointerType of ['mouse', 'touch']) {
     assert.equal(matrix.children.length, 20);
     assert.ok(matrix.children.every(row => row.children.length === 20));
     assert.equal(j5List.children.length, 20);
+    assert.equal(magnet.dataset.state, 'idle');
     pointer('pointerdown', 1);
+    assert.equal(magnet.dataset.state, 'active');
     tick(15);
-    assert.match(ballStatus.textContent, /已吸住/);
+    assert.equal(magnet.dataset.state, 'held');
     for (let col=2; col<=9; col++) {
       pointer('pointermove', col);
       tick(1);
     }
     assert.equal(ballPeak.textContent, '0');
     pointer('pointerup', 9);
+    assert.equal(magnet.dataset.state, 'idle');
     tick(20);
     assert.ok(Number(ballPeak.textContent) > 1200, ballPeak.textContent);
     assert.equal(elements.ballRecord.hidden, false);

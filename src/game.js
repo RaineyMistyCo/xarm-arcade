@@ -5,7 +5,7 @@
 
   const simulator = window.XArmSimulator.createSimulator(model);
   const count = simulator.count;
-  const state = {j2: 6, j3: 17, j5: null, dragPose:null};
+  const state = {j2: null, j3: null, j5: null, dragPose:null};
   const {shownLevel} = simulator;
   const matrix = document.getElementById('matrix');
   let pendingGridFrame=null,pendingGridDuration=140,lastDragSample=null;
@@ -94,6 +94,22 @@
 
   const canvas = document.getElementById('view');
   const ctx = canvas.getContext('2d');
+  // Resolve the CSS palette once, outside the animation loop.
+  const styles = getComputedStyle(canvas);
+  const token = name => styles.getPropertyValue('--' + name).trim();
+  const palette = {
+    page:token('page'), stage:token('stage'), surface:token('surface'),
+    grid:token('grid'), line:token('line'), edge:token('edge'),
+    steelDark:token('steel-dark'), steel:token('steel'), steelLight:token('steel-light'),
+    text:token('text'), soft:token('soft'), accent:token('accent'),
+    gold:token('gold'), goldDark:token('gold-dark'), goldLight:token('gold-light'),
+    tcp:token('tcp'), contactEdge:token('contact-edge')
+  };
+  const colors = {
+    base:palette.steel, link1:palette.steelLight, link2:palette.text,
+    link3:palette.soft, link4:palette.steel, link5:palette.accent, link6:palette.soft
+  };
+  const font = token('font');
   const homeJ5Level=Array.from({length:count},(_,level)=>level)
     .reduce((best,level)=>Math.abs(simulator.levelAngle(5,level))<
       Math.abs(simulator.levelAngle(5,best)) ? level : best,0);
@@ -109,128 +125,40 @@
   const heightRecord=window.HeightRecord.createHeightRecord();
   const ballHeight=document.getElementById('ballHeight');
   const ballPeak=document.getElementById('ballPeak');
-  const ballStatus=document.getElementById('ballStatus');
+  const magnet=document.getElementById('magnet');
+  const magnetLabels={idle:'磁吸关闭',active:'磁吸开启',held:'已吸住小球'};
+  function updateMagnetIcon() {
+    const mode=ball.state.held ? 'held' : ball.state.magnet ? 'active' : 'idle';
+    magnet.dataset.state=mode;
+    magnet.setAttribute('aria-label',magnetLabels[mode]);
+  }
+  updateMagnetIcon();
   const ballRecord=document.getElementById('ballRecord');
   let gripperVelocity={x:0,z:0};
   function setGridMagnet(pressed) {
     const wasHeld=ball.state.held;
     const velocity=pressed ? gripperVelocity : throwVelocity.velocity(performance.now());
-    const result=ball.setMagnet(pressed,currentGeometry?.sites.link_tcp,velocity);
+    ball.setMagnet(pressed,currentGeometry?.sites.link_tcp,velocity);
     if (!pressed) throwVelocity.reset();
     else if (!wasHeld && ball.state.held) {
       throwVelocity.reset();
       throwVelocity.push(performance.now(),ball.state.x,ball.state.z);
     }
-    ballStatus.parentElement.classList.toggle('active',pressed);
-    ballStatus.textContent=pressed ?
-      (result==='held' ? '已吸住 · 向上挥臂时松手抛球' : '磁吸已开启 · 将夹爪移到小球附近') :
-      '按住网格靠近小球，向上挥臂时松手抛球';
+    updateMagnetIcon();
     draw();
   }
   for (const area of [canvas,matrix,j5List])
     area.addEventListener('contextmenu',event=>event.preventDefault());
-  const trajectory=window.Trajectory.createTrajectory();
-  const trajectoryToggle=document.getElementById('trajectoryToggle');
-  document.getElementById('trajectoryClear').addEventListener('click',()=>{
-    trajectory.clear(currentGeometry?.sites.link_tcp);
-    draw();
-  });
-  trajectoryToggle.addEventListener('click',()=>{
-    if (trajectory.enabled) trajectory.disable();
-    else trajectory.enable(currentGeometry?.sites.link_tcp);
-    trajectoryToggle.querySelector('span').textContent=trajectory.enabled ? '隐藏轨迹' : '显示轨迹';
-    trajectoryToggle.setAttribute('aria-pressed',String(trajectory.enabled));
-    draw();
-  });
   const gridAnalysis=window.GridAnalysis.createGridAnalysis(
     simulator,window.SelfCollision,window.COLLISION_DATA);
-  const ink='#23364a', yellow='#ffca43', white='#fffef8', red='#ff684e';
-
-  function disk(x,y,r,fill,edge=0) {
-    ctx.beginPath();
-    ctx.arc(x,y,r,0,2*Math.PI);
-    ctx.fillStyle=fill;
-    ctx.fill();
-    if (edge) {
-      ctx.strokeStyle=ink;
-      ctx.lineWidth=edge;
-      ctx.stroke();
-    }
+  function hull(points) {
+    const sorted = [...points].sort((a,b) => a.x-b.x || a.y-b.y);
+    const cross = (a,b,c) => (b.x-a.x)*(c.y-a.y)-(b.y-a.y)*(c.x-a.x);
+    const lower=[], upper=[];
+    for (const p of sorted) {while(lower.length>1 && cross(lower.at(-2),lower.at(-1),p)<=0)lower.pop();lower.push(p);}
+    for (let i=sorted.length-1;i>=0;i--) {const p=sorted[i];while(upper.length>1 && cross(upper.at(-2),upper.at(-1),p)<=0)upper.pop();upper.push(p);}
+    lower.pop();upper.pop();return lower.concat(upper);
   }
-
-  // Keep each casing anchored to the simulated pivots as the arm moves.
-  function drawArm(project,scale) {
-    const joints=currentGeometry.joints;
-    const shoulder=project(joints.joint2);
-    const elbow=project(joints.joint3);
-    const wrist=project(joints.joint5);
-    const flange=project(joints.joint6);
-    const tcp=project(currentGeometry.sites.link_tcp);
-    const base=project([0,0,0]);
-    const edge=Math.max(1.6,scale*.009);
-    ctx.save();
-    ctx.lineCap='round';
-    ctx.lineJoin='round';
-
-    function bar(a,b,width,color) {
-      ctx.beginPath();
-      ctx.moveTo(a.x,a.y);
-      ctx.lineTo(b.x,b.y);
-      ctx.strokeStyle=color;
-      ctx.lineWidth=scale*width;
-      ctx.stroke();
-    }
-    function casing(a,b,width,color) {
-      bar(a,b,width+2*edge/scale,ink);
-      bar(a,b,width,color);
-    }
-    function plate(x,y,w,h,r,color) {
-      ctx.beginPath();
-      ctx.roundRect(x,y,w,h,r);
-      ctx.fillStyle=color;
-      ctx.fill();
-      ctx.strokeStyle=ink;
-      ctx.lineWidth=edge;
-      ctx.stroke();
-    }
-    casing({x:base.x,y:base.y-.09*scale},shoulder,.145,white);
-    plate(base.x-.115*scale,base.y-.077*scale,.23*scale,.075*scale,.016*scale,yellow);
-    for(const offset of [-.08,.08]) disk(base.x+offset*scale,base.y-.038*scale,.011*scale,ink);
-    casing(shoulder,elbow,.116,yellow);
-    casing(elbow,wrist,.108,yellow);
-    casing(wrist,flange,.086,white);
-
-    // The open jaws straddle the pickup point, even when the wrist rotates.
-    ctx.save();
-    ctx.translate(flange.x,flange.y);
-    ctx.rotate(Math.atan2(tcp.y-flange.y,tcp.x-flange.x)-Math.PI/2);
-    for(const side of [-1,1]) {
-      const bend={x:side*.064*scale,y:.112*scale};
-      casing({x:side*.028*scale,y:.051*scale},bend,.023,white);
-      casing(bend,{x:side*.036*scale,y:.17*scale},.023,white);
-    }
-    plate(-.065*scale,-.023*scale,.13*scale,.095*scale,.02*scale,'#58c7b5');
-    disk(0,.025*scale,.014*scale,ball.state.magnet?red:ink);
-    ctx.restore();
-
-    for(const [p,label,side] of [[shoulder,'J2',-1],[elbow,'J3',-1],[wrist,'J5',1]]) {
-      const r=scale*.071;
-      disk(p.x,p.y,r,white,edge);
-      disk(p.x,p.y,r*.53,ink);
-      disk(p.x,p.y,r*.24,'#83dbce');
-      ctx.font='bold '+Math.max(11,scale*.041)+'px Arial';
-      ctx.textAlign=side<0?'right':'center';
-      const x=side<0?p.x-r-6:p.x;
-      const y=side<0?p.y+5:p.y-r-6;
-      ctx.lineWidth=3;
-      ctx.strokeStyle=white;
-      ctx.strokeText(label,x,y);
-      ctx.fillStyle=ink;
-      ctx.fillText(label,x,y);
-    }
-    ctx.restore();
-  }
-
   function draw() {
     if (!currentGeometry) return;
     const box = canvas.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
@@ -246,41 +174,77 @@
     const project=p=>({x:originX+p[0]*scale,y:originY-p[2]*scale});
     const surfaceY=px=>originY-ball.groundHeight((px-originX)/scale)*scale;
 
+    const floorY=originY;
     const step=scale*.2;
-    ctx.font='bold '+(W<480?10:12)+'px Arial';
+    ctx.font='11px '+font;
     ctx.textAlign='left';
-    ctx.fillStyle='#38687b';
-    for(let i=1;i<=6;i++) {
+    ctx.beginPath();
+    for(let x=originX%step;x<W;x+=step) {
+      ctx.moveTo(x,0);ctx.lineTo(x,H);
+    }
+    for(let y=originY%step;y<H;y+=step) {
+      ctx.moveTo(0,y);ctx.lineTo(W,y);
+    }
+    ctx.lineWidth=1;ctx.strokeStyle=palette.grid;ctx.stroke();
+    for(let i=0;i<=5;i++) {
       const y=originY-i*step;
-      if(y<(W<480?80:130)) continue;
-      ctx.fillRect(0,y,9,2);
-      ctx.fillText((i*.2).toFixed(1)+' m',14,y+4);
+      if(y<85) continue;
+      ctx.fillStyle=palette.steel;ctx.fillText((i*.2).toFixed(1)+' m',9,y-6);
+    }
+    ctx.beginPath();ctx.moveTo(0,H);ctx.lineTo(0,surfaceY(0));
+    for (let px=1;px<W;px++) ctx.lineTo(px,surfaceY(px));
+    ctx.lineTo(W,surfaceY(W));ctx.lineTo(W,H);ctx.closePath();
+    ctx.fillStyle=palette.surface;ctx.fill();
+    ctx.beginPath();ctx.moveTo(0,surfaceY(0));
+    for (let px=1;px<W;px++) ctx.lineTo(px,surfaceY(px));
+    ctx.lineTo(W,surfaceY(W));
+    ctx.strokeStyle=palette.steelDark;ctx.lineWidth=1.5;ctx.stroke();
+    ctx.strokeStyle=palette.line;ctx.lineWidth=1;ctx.beginPath();
+    for(let x=0;x<W;x+=10) {
+      ctx.moveTo(x,originY+2);ctx.lineTo(x-7,originY+9);
+    }
+    ctx.stroke();
+    for (const part of currentGeometry.parts) {
+      const outline=hull(part.points.map(project));
+      if (outline.length<3) continue;
+      ctx.beginPath();ctx.moveTo(outline[0].x,outline[0].y);
+      for (let i=1;i<outline.length;i++)ctx.lineTo(outline[i].x,outline[i].y);
+      ctx.closePath();
+      const left=Math.min(...outline.map(p=>p.x)),right=Math.max(...outline.map(p=>p.x));
+      const metal=ctx.createLinearGradient(left,0,right,0);
+      metal.addColorStop(0,palette.steel);
+      metal.addColorStop(.38,colors[part.name] || palette.steelLight);
+      metal.addColorStop(1,palette.steelDark);
+      ctx.fillStyle=metal;ctx.fill();
+      ctx.lineWidth=1;ctx.strokeStyle=palette.stage;ctx.stroke();
+    }
+    if (currentGeometry.minMovingZ<0) {
+      ctx.fillStyle=palette.contactEdge+'40';ctx.fillRect(0,floorY,W,H-floorY);
     }
 
-    ctx.beginPath();
-    ctx.moveTo(0,surfaceY(0));
-    for(let px=1;px<W;px++) ctx.lineTo(px,surfaceY(px));
-    ctx.lineTo(W,surfaceY(W));
-    ctx.strokeStyle=ink;
-    ctx.lineWidth=4;
-    ctx.stroke();
-    ctx.lineTo(W,H);ctx.lineTo(0,H);ctx.closePath();
-    ctx.fillStyle=currentGeometry.minMovingZ<0?'#ffa18c':'#ffdc91';
-    ctx.fill();
-    ctx.fillStyle='#e5b567';
-    for(let x=0;x<W;x+=38) {
-      ctx.fillRect(x,originY+scale*.085,14,4);
-      ctx.fillRect(x+20,originY+scale*.14,9,4);
+    const j=currentGeometry.joints;
+    ctx.setLineDash([5,5]);ctx.lineWidth=1.5;ctx.strokeStyle=palette.edge;
+    const chain=['joint1','joint2','joint3','joint4','joint5','joint6'];
+    ctx.beginPath();chain.forEach((name,i)=>{const p=project(j[name]);i?ctx.lineTo(p.x,p.y):ctx.moveTo(p.x,p.y);});
+    if (currentGeometry.sites.link_tcp) {const p=project(currentGeometry.sites.link_tcp);ctx.lineTo(p.x,p.y);}
+    ctx.stroke();ctx.setLineDash([]);
+    for (const name of ['joint2','joint3','joint5']) {
+      const p=project(j[name]);
+      const r=Math.max(6,scale*.038);
+      ctx.beginPath();ctx.arc(p.x,p.y,r,0,Math.PI*2);
+      ctx.fillStyle=palette.grid;ctx.fill();ctx.lineWidth=1.5;ctx.strokeStyle=palette.text;ctx.stroke();
+      ctx.beginPath();ctx.arc(p.x,p.y,r*.48,0,Math.PI*2);
+      ctx.fillStyle=palette.accent;ctx.fill();
+      ctx.font='700 12px '+font;
+      const x=p.x+(name==='joint5'?r+6:-r-22);
+      ctx.lineWidth=3;ctx.strokeStyle=palette.stage;
+      ctx.strokeText('J'+name.at(-1),x,p.y+4);
+      ctx.fillText('J'+name.at(-1),x,p.y+4);
     }
-    drawArm(project,scale);
-    if (trajectory.enabled) {
-      ctx.fillStyle='#a74557';
-      for (const segment of trajectory.segments) {
-        for (const [x,z] of segment) {
-          const p=project([x,0,z]);
-          ctx.beginPath();ctx.arc(p.x,p.y,3.5,0,Math.PI*2);ctx.fill();
-        }
-      }
+    if (currentGeometry.sites.link_tcp) {
+      const p=project(currentGeometry.sites.link_tcp);
+      ctx.beginPath();ctx.arc(p.x,p.y,5,0,Math.PI*2);ctx.fillStyle=palette.tcp;ctx.fill();
+      ctx.fillText('TCP',p.x+9,p.y+3);
     }
     const sphere=ball.state;
     const center=project([sphere.x,0,sphere.z]);
@@ -291,18 +255,23 @@
       const tcp=currentGeometry.sites.link_tcp;
       const target=project([tcp[0],0,Math.max(sphere.radius,tcp[2])]);
       ctx.beginPath();ctx.moveTo(center.x,center.y);ctx.lineTo(target.x,target.y);
-      ctx.setLineDash([3,4]);ctx.strokeStyle='rgba(178,127,27,.7)';
+      ctx.setLineDash([3,4]);ctx.strokeStyle=palette.gold+'aa';
       ctx.lineWidth=1.5;ctx.stroke();ctx.setLineDash([]);
     }
     ctx.beginPath();ctx.ellipse(center.x,surfaceY(center.x)+5,radius*1.15,3,0,0,Math.PI*2);
-    ctx.fillStyle='rgba(90,75,39,.16)';ctx.fill();
-    disk(center.x,center.y,radius,red,Math.max(1.5,scale*.007));
-    disk(center.x-radius*.32,center.y-radius*.35,radius*.23,white);
+    ctx.fillStyle=palette.page+'50';ctx.fill();
+    const shine=ctx.createRadialGradient(
+      center.x-radius*.35,center.y-radius*.4,1,center.x,center.y,radius);
+    shine.addColorStop(0,palette.goldLight);
+    shine.addColorStop(.55,palette.gold);
+    shine.addColorStop(1,palette.goldDark);
+    ctx.beginPath();ctx.arc(center.x,center.y,radius,0,Math.PI*2);
+    ctx.shadowColor=palette.gold;ctx.shadowBlur=6;ctx.fillStyle=shine;ctx.fill();ctx.shadowBlur=0;
+    ctx.lineWidth=1.5;ctx.strokeStyle=palette.goldLight;ctx.stroke();
   }
 
   const animator=window.MotionInterpolation.createJointAnimator(angles=>{
     currentGeometry=simulator.poseRadians(angles);
-    trajectory.record(currentGeometry.sites.link_tcp);
     draw();
   },{durationMs:180});
 
@@ -357,13 +326,10 @@
       if (!wasHeld && ball.state.held) throwVelocity.reset();
       if (ball.state.held) throwVelocity.push(time,ball.state.x,ball.state.z);
       else if (wasHeld) throwVelocity.reset();
-      if (wasHeld && !ball.state.held)
-        ballStatus.textContent='磁吸已开启 · 将夹爪抬回地面以上';
+      if (wasHeld!==ball.state.held) updateMagnetIcon();
     }
     lastBallFrame=time;
     lastTcp=tcp ? [tcp[0],tcp[2]] : null;
-    if (ball.state.held && ballStatus.textContent.startsWith('磁吸'))
-      ballStatus.textContent='已吸住 · 向上挥臂时松手抛球';
     const record=heightRecord.update(time,ball.state);
     ballHeight.textContent=String(record.currentMm);
     ballPeak.textContent=String(record.bestMm);
