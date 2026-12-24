@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>xArm Arcade</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<main>
+<header>
+<h1><svg viewBox="0 0 15 13" aria-hidden="true"><path fill="#ffcf39" d="M3 0h2v2H3zm7 0h2v2h-2zM5 2h5v1h3v2h2v5h-2V8h-1v3H3V8H2v2H0V5h2V3h3zM2 11h3v2H2zm8 0h3v2h-3z"/><path fill="#101125" d="M4 5h2v2H4zm5 0h2v2H9z"/></svg>xArm<span>Arcade</span></h1>
+<nav>
+<button id="lang">中文</button>
+<button id="sound" aria-label="Mute" title="Mute (M)"><svg viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path id="waves" d="M16 9q3 3 0 6m3-9q6 6 0 12"/></svg></button>
+<button id="help" aria-label="How to play" title="How to play">?</button>
+</nav>
+</header>
+<section id="cabinet">
+<div id="hud">
+<div><small data-en="SCORE" data-zh="得分"></small><b id="score">000000</b></div>
+<div><small data-en="BEST" data-zh="最高分"></small><b id="best"></b></div>
+<div><small data-en="TIME" data-zh="时间"></small><b id="time">01:30</b></div>
+<div><small data-en="COMBO" data-zh="连击"></small><b id="combo">×1</b></div>
+<div><small data-en="LEVEL" data-zh="关卡"></small><b id="level">01</b></div>
+<button id="pause" aria-label="Pause" title="Pause (P)"><svg viewBox="0 0 24 24"><path stroke-width="5" d="M8 5v14m8-14v14"/></svg></button>
+</div>
+<div id="stage">
+<canvas aria-label="xArm Arcade"></canvas>
+<button id="start" class="primary"></button>
+<div id="overlay" hidden>
+<article>
+<h2 id="title"></h2>
+<div id="info"></div>
+<div class="actions"><button class="primary" id="resume"></button><button id="restart" data-en="Restart" data-zh="重新开始"></button></div>
+</article>
+</div>
+</div>
+</section>
+<footer>
+<div><svg viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="7"/><path d="M12 6v4"/></svg><span data-en="Drag to steer" data-zh="拖动控制机械臂"></span></div>
+<div><svg viewBox="0 0 24 24"><path d="M4 4h5v10a3 3 0 0 0 6 0V4h5v10a8 8 0 0 1-16 0zM4 9h5m6 0h5"/></svg><span data-en="Hold to grab" data-zh="按住吸球"></span></div>
+<div><svg viewBox="0 0 24 24"><circle cx="6" cy="17" r="4"/><path d="M4 10Q10 0 21 8m-6 2 6-2-2-6"/></svg><span data-en="Release to throw" data-zh="松开投球"></span></div>
+</footer>
+</main>
+<script src="./data/model_data.js"></script>
+<script src="./src/simulator.js"></script>
+<script src="./src/ball_physics.js"></script>
+<script src="./src/throw_velocity.js"></script>
+<script src="./src/art.js"></script>
+<script src="./src/game.js"></script>
+</body>
+</html>
