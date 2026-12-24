@@ -6,7 +6,7 @@
   'use strict';
 
   const rad=Math.PI/180;
-  const deadZone=10,fullTilt=50;
+  const deadZone=15,fullTilt=50;
   // Project gravity onto the screen's horizontal axis, including landscape.
   function fromGravity(right,down,angle) {
     const slope=right*Math.cos(angle*rad)+down*Math.sin(angle*rad);

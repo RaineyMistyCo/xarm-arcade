@@ -5,8 +5,8 @@ const {createBallPhysics}=require('../src/ball_physics');
 
 test('tilt dead zone, gentle response and screen rotation',()=>{
   assert.equal(response(null,30,0),0);
-  for (const degrees of [-10,-9,0,9,10]) assert.equal(response(0,degrees,0),0);
-  assert.ok(response(0,11,0)>0 && response(0,11,0)<0.01);
+  for (const degrees of [-15,-14,-10,0,10,14,15]) assert.equal(response(0,degrees,0),0);
+  assert.ok(response(0,16,0)>0 && response(0,16,0)<0.01);
   assert.equal(response(0,55,0),1);
   assert.equal(response(0,-55,0),-1);
   assert.equal(response(0,55,180),-1);
@@ -83,13 +83,13 @@ test('motion data can roll the ball when orientation readings are missing',async
 
 test('moderate tilt moves the ball gently',()=>{
   const {events,read}=phone({DeviceOrientationEvent:{}});
-  events.deviceorientation({beta:55,gamma:20});
+  events.deviceorientation({beta:55,gamma:29});
   const ball=createBallPhysics({x:0});
   for(let i=0;i<60;i++) ball.step(1/60,null,undefined,read());
   assert.ok(ball.state.x>0 && ball.state.x<0.015);
   assert.ok(ball.state.vx<0.16);
   events.devicemotion({accelerationIncludingGravity:{x:5,y:0,z:8}});
-  assert.equal(read(),response(55,20,0));
+  assert.equal(read(),response(55,29,0));
 });
 
 test('iPhone requests motion on tap and keeps the same direction across vertical',async()=>{
@@ -109,27 +109,28 @@ test('iPhone requests motion on tap and keeps the same direction across vertical
     }
     return read();
   }
-  assert.ok(roll(3,-9,-1)>0.08);
-  assert.ok(roll(3,-9,1)>0.08);
-  assert.ok(roll(-3,-9,0)<-0.08);
+  assert.equal(roll(2,-9,-1),0);
+  assert.ok(roll(3,-9,-1)>0.025);
+  assert.ok(roll(3,-9,1)>0.025);
+  assert.ok(roll(-3,-9,0)<-0.025);
   assert.equal(button.hidden,true);
   win.screen.orientation.angle=90;
-  assert.ok(roll(9,-3,0)>0.08);
+  assert.ok(roll(9,-3,0)>0.025);
   win.screen.orientation.angle=270;
-  assert.ok(roll(-9,3,0)>0.08);
+  assert.ok(roll(-9,3,0)>0.025);
 });
 
 test('ground speed increases past 22 degrees even while controlling the arm',()=>{
   for (const sign of [-1,1]) {
     let previous=0;
-    for (const degrees of [6,8,10,11,15,22,30,40,50]) {
+    for (const degrees of [6,8,10,11,15,16,22,30,40,50]) {
       const ball=createBallPhysics({x:0});
       const tcp=[0,0,0.6];
       ball.setMagnet(true,tcp);
       for (let i=0;i<60;i++)
         ball.step(1/60,tcp,undefined,response(0,degrees*sign,0));
       const speed=sign*ball.state.vx;
-      if (degrees<=10) assert.equal(ball.state.x,0);
+      if (degrees<=15) assert.equal(ball.state.x,0);
       else assert.ok(speed>previous && sign*ball.state.x>0);
       assert.equal(ball.state.held,false);
       assert.equal(ball.state.magnet,true);
