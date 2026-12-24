@@ -82,5 +82,7 @@ for (const pointerType of ['mouse', 'touch']) {
     tick(20);
     assert.ok(Number(ballPeak.textContent) > 1200, ballPeak.textContent);
     assert.equal(elements.ballRecord.hidden, false);
+    assert.equal(elements.ballRecord.dataset.medal, 'gold');
+    assert.equal(elements.ballRecord.textContent, '新纪录 · ' + ballPeak.textContent + ' mm');
   });
 }

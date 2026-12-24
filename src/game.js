@@ -121,6 +121,7 @@
   });
   let currentGeometry;
   const ball=window.BallPhysics.createBallPhysics();
+  const readTilt=window.Tilt.createReader(window);
   const throwVelocity=window.ThrowVelocity.createThrowVelocitySampler();
   const heightRecord=window.HeightRecord.createHeightRecord();
   const ballHeight=document.getElementById('ballHeight');
@@ -134,11 +135,13 @@
   }
   updateMagnetIcon();
   const ballRecord=document.getElementById('ballRecord');
+  const medalLabels={bronze:'铜牌',silver:'银牌',gold:'新纪录'};
   let gripperVelocity={x:0,z:0};
   function setGridMagnet(pressed) {
     const wasHeld=ball.state.held;
     const velocity=pressed ? gripperVelocity : throwVelocity.velocity(performance.now());
     ball.setMagnet(pressed,currentGeometry?.sites.link_tcp,velocity);
+    if (!pressed && wasHeld) heightRecord.startThrow(ball.state);
     if (!pressed) throwVelocity.reset();
     else if (!wasHeld && ball.state.held) {
       throwVelocity.reset();
@@ -322,7 +325,7 @@
       gripperVelocity=Number.isFinite(dx) && Number.isFinite(dz) && Math.hypot(dx,dz)<=300 ?
         {x:dx,z:dz} : {x:0,z:0};
       const wasHeld=ball.state.held;
-      ball.step(dt,tcp,gripperVelocity);
+      ball.step(dt,tcp,gripperVelocity,readTilt());
       if (!wasHeld && ball.state.held) throwVelocity.reset();
       if (ball.state.held) throwVelocity.push(time,ball.state.x,ball.state.z);
       else if (wasHeld) throwVelocity.reset();
@@ -333,9 +336,11 @@
     const record=heightRecord.update(time,ball.state);
     ballHeight.textContent=String(record.currentMm);
     ballPeak.textContent=String(record.bestMm);
-    ballRecord.hidden=record.badgeMm===null;
-    if (record.badgeMm!==null)
-      ballRecord.textContent=`新纪录 · ${record.badgeMm} mm`;
+    ballRecord.hidden=!record.medal;
+    if (record.medal) {
+      if (ballRecord.dataset.medal!==record.medal) ballRecord.dataset.medal=record.medal;
+      ballRecord.textContent=`${medalLabels[record.medal]} · ${record.badgeMm} mm`;
+    }
     draw();
     requestAnimationFrame(animateBall);
   }

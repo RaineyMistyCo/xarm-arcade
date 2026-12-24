@@ -5,34 +5,44 @@
 })(globalThis,function () {
   'use strict';
 
+  function medalFor(mm,previousMm) {
+    if (mm<=1200) return null;
+    if (mm>previousMm) return 'gold';
+    if (mm*10>=previousMm*9) return 'silver';
+    if (mm*10>=previousMm*6) return 'bronze';
+    return null;
+  }
+
   function createHeightRecord(options={}) {
-    const thresholdMm=options.thresholdMm??1200;
-    const holdMs=options.holdMs??2400;
-    let finishedMm=0,celebration=null;
+    const holdMs=options.holdMs??4000;
+    let flight=null,badge=null;
+
+    function startThrow(ball) {
+      badge=null;
+      // Freeze the comparison before the physics loop updates the live record.
+      flight=ball.vz>0 ? {previousMm:Math.round(ball.peakHeight*1000),peakMm:0} : null;
+    }
 
     function update(time,ball) {
       const currentMm=Math.max(0,Math.round((ball.z-ball.radius)*1000));
       const bestMm=Math.max(0,Math.round(ball.peakHeight*1000));
-      const rising=!ball.held && !ball.magnet && ball.vz>0;
-      if (rising && currentMm>=thresholdMm && currentMm>finishedMm &&
-          (!celebration || celebration.hideAt!==null)) {
-        celebration={mm:bestMm,hideAt:null};
-      }
-      if (celebration) {
-        if (celebration.hideAt===null) {
-          celebration.mm=Math.max(celebration.mm,bestMm);
-          if (!rising) {
-            celebration.hideAt=time+holdMs;
-            finishedMm=celebration.mm;
-          }
+      if (flight) {
+        if (!ball.held && !ball.magnet) {
+          flight.peakMm=Math.max(flight.peakMm,currentMm);
+          const medal=medalFor(flight.peakMm,flight.previousMm);
+          if (medal) badge={medal,mm:flight.peakMm,hideAt:Infinity};
         }
-        if (celebration.hideAt!==null && time>=celebration.hideAt)
-          celebration=null;
+        // Only the first ascent counts. A bounce cannot start another throw.
+        if (ball.held || ball.magnet || ball.vz<=0) {
+          if (badge) badge.hideAt=time+holdMs;
+          flight=null;
+        }
       }
-      return {currentMm,bestMm,badgeMm:celebration?.mm??null};
+      if (badge && time>=badge.hideAt) badge=null;
+      return {currentMm,bestMm,badgeMm:badge?.mm??null,medal:badge?.medal??null};
     }
 
-    return {update};
+    return {startThrow,update};
   }
 
   return {createHeightRecord};

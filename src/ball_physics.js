@@ -77,7 +77,7 @@
         attach(target,velocity);
       return state.held ? 'held' : 'attracting';
     }
-    function step(dt,tcp,velocity={x:0,z:0}) {
+    function step(dt,tcp,velocity={x:0,z:0},tilt=0) {
       if (!Number.isFinite(dt) || dt<=0) return state;
       const elapsed=Math.min(dt,0.05);
       const count=Math.max(1,Math.ceil(elapsed/(1/120)));
@@ -108,6 +108,13 @@
             state.vx+=acceleration*dx/distance*h;
             state.vz+=acceleration*dz/distance*h;
           }
+        }
+        // Only nudge a settled ball. Never clamp the momentum of a throw.
+        if (!state.magnet && Number.isFinite(tilt) && tilt!==0 &&
+            state.z<=groundHeight(state.x)+radius+1e-6 && Math.abs(state.vz)<0.01) {
+          const direction=clamp(tilt,-1,1);
+          if (state.vx*Math.sign(direction)<0.16)
+            state.vx+=direction*0.5*h;
         }
         state.vz-=9.81*h;
         state.vx*=Math.exp(-0.12*h);

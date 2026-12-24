@@ -1,19 +1,59 @@
 const assert=require('node:assert/strict');
+const test=require('node:test');
 const {createHeightRecord}=require('../src/height_record');
 
-const record=createHeightRecord();
 const ball=(mm,vz,bestMm)=>({z:0.035+mm/1000,radius:0.035,vz,
   peakHeight:bestMm/1000,held:false,magnet:false});
 
-assert.equal(record.update(0,ball(1199,2,1199)).badgeMm,null);
-assert.equal(record.update(100,ball(1200,2,1200)).badgeMm,1200);
-assert.equal(record.update(200,ball(1450,1,1450)).badgeMm,1450);
-const peak=record.update(300,ball(1498,-0.1,1500));
-assert.equal(peak.badgeMm,peak.bestMm);
-assert.equal(peak.badgeMm,1500);
-assert.equal(record.update(2699,ball(100,0,1500)).badgeMm,1500);
-assert.equal(record.update(2700,ball(100,0,1500)).badgeMm,null);
-assert.equal(record.update(2800,ball(1499,1,1500)).badgeMm,null);
-assert.equal(record.update(2900,ball(1501,1,1501)).badgeMm,1501);
+test('all medals require more than 1200 mm, without suppressing records',()=>{
+  for (const [previous,medal] of [[0,'gold'],[1300,'silver'],[2000,'bronze']]) {
+    const record=createHeightRecord();
+    record.startThrow(ball(0,2,previous));
+    for (const mm of [1199,1200,1201]) {
+      const best=Math.max(previous,mm);
+      const result=record.update(mm,ball(mm,1,best));
+      assert.equal(result.bestMm,best);
+      assert.equal(result.medal,mm===1201 ? medal : null);
+      assert.equal(result.badgeMm,mm===1201 ? mm : null);
+    }
+  }
+});
 
-console.log('Height record threshold, live count, peak freeze, and hold OK');
+test('a single ascent upgrades at 60%, 90% and strictly above the old record',()=>{
+  const record=createHeightRecord();
+  record.startThrow(ball(0,2,2500));
+  for (const [mm,medal] of [[1499,null],[1500,'bronze'],[2249,'bronze'],
+      [2250,'silver'],[2500,'silver'],[2501,'gold'],[2630,'gold']]) {
+    const result=record.update(mm,ball(mm,1,Math.max(mm,2500)));
+    assert.equal(result.medal,medal);
+    assert.equal(result.badgeMm,medal ? mm : null);
+  }
+});
+
+test('lower throws show their own peak, freeze for four seconds and ignore bounces',()=>{
+  for (const [mm,medal] of [[1201,'bronze'],[1800,'silver'],[2100,'gold']]) {
+    const record=createHeightRecord();
+    const best=Math.max(2000,mm);
+    record.startThrow(ball(0,2,2000));
+    record.update(100,ball(mm,1,best));
+    const peak=record.update(300,ball(mm-2,-0.1,best));
+    assert.equal(peak.medal,medal);
+    assert.equal(peak.bestMm,best);
+    assert.equal(peak.badgeMm,mm);
+    assert.equal(record.update(4299,ball(300,1,best)).badgeMm,mm);
+    assert.equal(record.update(4300,ball(400,1,best)).medal,null);
+    assert.equal(record.update(4400,ball(1900,1,best)).medal,null);
+  }
+});
+
+test('a quick rethrow clears the old badge and uses the latest record',()=>{
+  const record=createHeightRecord();
+  record.startThrow(ball(0,2,1000));
+  record.update(100,ball(2000,1,2000));
+  record.update(200,ball(1999,-1,2000));
+  record.startThrow(ball(0,2,2000));
+  assert.equal(record.update(300,ball(1100,1,2000)).medal,null);
+  assert.equal(record.update(400,ball(1300,1,2000)).medal,'bronze');
+  record.startThrow(ball(0,0,2000));
+  assert.equal(record.update(500,ball(1800,1,2000)).medal,null);
+});
