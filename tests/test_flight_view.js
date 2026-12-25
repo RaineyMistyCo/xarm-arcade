@@ -9,12 +9,16 @@ test('tracking preserves scale and returns continuously on descent across screen
     const home=camera.view(w,h,ball);
     camera.launch(ball);
     assert.deepEqual(camera.view(w,h,ball),home);
-    for (const z of [2,20,42,20,2]) {
+    for (const [z,vz] of [[2,28],[20,20],[42,0],[20,-20],[2,-28]]) {
       ball.z=z;
+      ball.vz=vz;
       const view=camera.view(w,h,ball);
       assert.equal(view.originX,home.originX);
       assert.equal(view.scale,home.scale);
-      assert.ok(Math.abs(view.originY-z*view.scale-h*.54)<1e-8);
+      const y=(view.originY-z*view.scale)/h;
+      assert.ok(y>=.32 && y<=.68);
+      if (vz===0) assert.ok(Math.abs(y-.5)<1e-8);
+      else assert.equal(Math.sign(.5-y),Math.sign(vz));
     }
     ball.z=.035;
     assert.deepEqual(camera.view(w,h,ball),home);
@@ -64,4 +68,41 @@ test('empty configuration, malformed entries and missing images do not draw',()=
   createGraffiti()({},view,200,200);
   createGraffiti([null,{}, {src:'bad',heightMm:0,widthMm:500}],
     ()=>({complete:true,naturalWidth:0,naturalHeight:0}))({},view,200,200);
+});
+
+test('camera offset increases with speed and eases to rest at the apex',()=>{
+  const camera=createCamera();
+  camera.launch({vz:20});
+  const y=vz=>camera.view(480,304,{z:10,vz}).originY-2400;
+  assert.ok(y(20)<y(5) && y(5)<y(0));
+  assert.ok(y(0)<y(-5) && y(-5)<y(-20));
+  assert.ok(Math.abs(y(0.1)-y(-0.1))<0.2);
+});
+
+test('trail fades at the apex, reverses below it and clears on camera reset',()=>{
+  const camera=createCamera();
+  const ball={vx:3,vz:20,held:false};
+  const dots=[];
+  const ctx={save(){},restore(){},beginPath(){},fill(){},
+    arc(x,y,r){dots.push({x,y,r,alpha:this.globalAlpha});}};
+  function draw(vz,floor=300) {
+    dots.length=0;
+    camera.drawTrail(ctx,{...ball,vz},{x:100,y:100},10,'gold',floor);
+    return dots.length;
+  }
+  assert.equal(draw(20),0);
+  camera.launch(ball);
+  assert.equal(draw(20),3);
+  assert.ok(dots.every(dot=>dot.y>100 && dot.x<100));
+  assert.ok(dots[0].r>dots[1].r && dots[1].r>dots[2].r);
+  assert.ok(dots[0].alpha>dots[1].alpha && dots[1].alpha>dots[2].alpha);
+  assert.equal(draw(20,110),0);
+  assert.equal(draw(4),1);
+  assert.equal(draw(0),0);
+  assert.equal(draw(-4),1);
+  assert.ok(dots[0].y<100);
+  assert.equal(draw(-20),3);
+  assert.ok(dots.every(dot=>dot.y<100));
+  camera.reset();
+  assert.equal(draw(-20),0);
 });

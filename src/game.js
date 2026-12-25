@@ -254,7 +254,6 @@
     const surfaceY=px=>originY-ball.groundHeight((px-originX)/scale)*scale;
 
     const step=scale*.2;
-    ctx.font='11px '+font;
     ctx.textAlign='left';
     ctx.beginPath();
     for(let x=originX%step;x<W;x+=step) {
@@ -264,12 +263,22 @@
       ctx.moveTo(0,y);ctx.lineTo(W,y);
     }
     ctx.lineWidth=1;ctx.strokeStyle=palette.grid;ctx.stroke();
+    // Keep the fine grid, but give passing metre marks a distinct rhythm.
+    const firstMetre=Math.max(1,Math.ceil((originY-H)/scale));
+    const lastMetre=Math.floor(originY/scale);
+    for(let m=firstMetre;m<=lastMetre;m++) {
+      ctx.fillStyle=m%5===0 ? palette.edge : palette.line;
+      ctx.fillRect(0,originY-m*scale,W,m%5===0 ? 2 : 1);
+    }
     drawGraffiti(ctx,view,W,H);
-    const firstTick=Math.max(0,Math.ceil((originY-H)/step));
+    const firstTick=Math.max(0,Math.ceil((originY-H-20)/step));
     for(let i=firstTick;i<=Math.floor(originY/step);i++) {
       const y=originY-i*step;
-      if(y<85) continue;
-      ctx.fillStyle=palette.steel;ctx.fillText((i*.2).toFixed(1)+' m',9,y-6);
+      if(y<85 || (i>5 && i%5!==0)) continue;
+      const major=i>0 && i%25===0;
+      ctx.font=(major ? '700 15px ' : i>=5 ? '600 12px ' : '11px ')+font;
+      ctx.fillStyle=major ? palette.soft : palette.steel;
+      ctx.fillText((i<5 ? (i/5).toFixed(1) : i/5)+' m',9,y-6);
     }
     if (originY-scale*.08<=H) drawFloor(W,H,originY,surfaceY);
     if (originY-armTop*scale<=H+20) drawArm(project,scale,originY,W,H);
@@ -287,6 +296,7 @@
     }
     ctx.beginPath();ctx.ellipse(center.x,surfaceY(center.x)+5,radius*1.15,3,0,0,Math.PI*2);
     ctx.fillStyle=palette.page+'50';ctx.fill();
+    camera.drawTrail(ctx,sphere,center,radius,palette.gold,surfaceY(center.x));
     const shine=ctx.createRadialGradient(
       center.x-radius*.35,center.y-radius*.4,1,center.x,center.y,radius);
     shine.addColorStop(0,palette.goldLight);

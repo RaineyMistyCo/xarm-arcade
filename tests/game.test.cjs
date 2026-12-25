@@ -92,7 +92,7 @@ for (const pointerType of ['mouse', 'touch']) {
     assert.equal(elements.ballRecord.hidden, false);
     assert.equal(elements.ballRecord.dataset.medal, 'gold');
     assert.equal(elements.ballRecord.textContent, '新纪录 · ' + ballPeak.textContent + ' mm');
-    assert.ok(Math.abs(ballY-304*0.54)<1e-6,'camera follows the released ball');
+    assert.ok(ballY>=304*0.32 && ballY<304*0.5,'rising ball leads the camera');
     const peak=Number(ballPeak.textContent);
     if (pointerType==='touch') {
       elements.controls.events.pointerdown({pointerType});
