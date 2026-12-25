@@ -36,6 +36,7 @@ for (const pointerType of ['mouse', 'touch']) {
     const tokens = new Map([...read('style.css').matchAll(/(--[\w-]+):([^;]+);/g)]
       .map(([,name,value]) => [name,value]));
     const scope = {
+      Image: class { set src(path) { readFileSync(join(__dirname, "..", path)); } },
       getComputedStyle: () => ({getPropertyValue(name) {
         assert.ok(tokens.has(name), 'Missing canvas style ' + name);
         return tokens.get(name);
