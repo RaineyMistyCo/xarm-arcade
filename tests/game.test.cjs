@@ -105,6 +105,8 @@ for (const pointerType of ['mouse', 'touch']) {
     assert.equal(elements.ballRecord.textContent, '新纪录 · ' + ballPeak.textContent + ' mm');
     assert.ok(ballY>=304*0.32 && ballY<304*0.5,'rising ball leads the camera');
     const peak=Number(ballPeak.textContent);
+    // Extend the throw before its first apex to test the one-second cap.
+    physics.state.vz=35;
     for (const end of ['pointerup','pointercancel','lostpointercapture']) {
       pointer('pointerdown',9);
       assert.ok(ballY<0,'press restores the arm immediately');
@@ -130,20 +132,35 @@ for (const pointerType of ['mouse', 'touch']) {
     tick(17);
     assert.ok(ballY>0 && ballY<304,'wheel preview ends automatically');
 
-    // Extend the real throw so the descent lasts beyond the double-tap window.
     const {restart,ballHeight,ballRecord}=elements;
-    physics.state.vz=35;
     for (let i=0;i<240 && physics.state.vz>0;i++) {
       tick(1);
       assert.equal(restart.hidden,true);
     }
     assert.ok(physics.state.vz<0);
-    tick(123);
+    tick(61);
     assert.equal(restart.hidden,true);
-    tick(2);
+    tick(1);
     assert.equal(restart.hidden,false);
     const best=ballPeak.textContent;
-    const tap=()=>restart.events.click();
+    function touchEnd(target) {
+      let prevented=false;
+      scope.document.events.touchend({
+        target,cancelable:true,touches:[],changedTouches:[{clientX:459,clientY:280}],
+        preventDefault(){prevented=true;}
+      });
+      assert.ok(prevented);
+    }
+    if (pointerType==='touch') {
+      elements.view.closest=()=>null;
+      touchEnd(elements.view);
+      tick(6);
+      touchEnd(elements.view);
+      assert.equal(restart.hidden,false);
+      const hitTest=scope.document.elementFromPoint;
+      scope.document.elementFromPoint=(x,y)=>x===459 && y===280 ? restart : hitTest(x,y);
+    }
+    const tap=()=>pointerType==='touch' ? touchEnd(restart) : restart.events.click();
     tap();
     tick(32);
     tap();
@@ -163,6 +180,29 @@ for (const pointerType of ['mouse', 'touch']) {
     pointer('pointerdown',1);
     tick(15);
     assert.equal(magnet.dataset.state,'held');
+    for (let col=2; col<=9; col++) {
+      pointer('pointermove',col);
+      tick(1);
+    }
+    tick(2);
+    pointer('pointerup',9);
+    // Ordinary throws land in under a second. Start just before the apex.
+    physics.state.z=physics.state.radius+(pointerType==='touch' ? 3 : 4);
+    physics.state.vz=0.1;
+    tick(6);
+    assert.equal(restart.hidden,true);
+    tick(8);
+    assert.equal(restart.hidden,false);
+    tick(30);
+    assert.ok(physics.state.vz<0);
+    tap();
+    tick(15);
+    assert.ok(physics.state.vz>0);
+    assert.equal(restart.hidden,false);
+    tap();
+    assert.equal(restart.hidden,true);
+    assert.equal(ballHeight.textContent,'0');
+    assert.equal(ballPeak.textContent,best);
   });
 }
 

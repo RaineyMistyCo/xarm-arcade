@@ -176,7 +176,10 @@
     const wasHeld=ball.state.held;
     const velocity=pressed ? gripperVelocity : throwVelocity.velocity(performance.now());
     ball.setMagnet(pressed,currentGeometry?.sites.link_tcp,velocity);
-    if (ball.state.held) camera.reset();
+    if (ball.state.held) {
+      camera.reset();
+      updateRestart(0);
+    }
     if (!pressed && wasHeld) {
       heightRecord.startThrow(ball.state);
       armPreviewUntil=0;
@@ -390,14 +393,34 @@
   update();
   let lastBallFrame=null,lastTcp=null;
   const restart=document.getElementById('restart');
-  let descentSeconds=0,firstTap=null;
+  let restartDelay=null,firstTap=null;
   function updateRestart(dt) {
-    descentSeconds=camera.following && ball.state.vz<0 ? descentSeconds+dt : 0;
-    const hidden=descentSeconds<2 || controlPointers.size>0 || ball.state.magnet;
+    if (!camera.following) restartDelay=null;
+    else if (restartDelay===null && ball.state.vz<0) {
+      // Wait 50 ms per metre at the first apex, up to one second.
+      restartDelay=Math.min(1,Math.max(0.15,(ball.state.z-ball.state.radius)*0.05));
+    }
+    // Keep the button available through bounces so an impact can't split a double tap.
+    if (restartDelay!==null) restartDelay=Math.max(0,restartDelay-dt);
+    const hidden=restartDelay!==0 || controlPointers.size>0 || ball.state.magnet;
     if (hidden) firstTap=null;
     if (restart.hidden!==hidden) restart.hidden=hidden;
   }
-  restart.addEventListener('click',()=>{
+  // Safari can still smart-zoom on two taps despite touch-action: manipulation.
+  // Cancel the native tap on the playfield. Grid input already uses pointer events.
+  document.addEventListener('touchend',event=>{
+    if (!event.cancelable || event.touches.length || event.changedTouches.length!==1) return;
+    const button=event.target.closest('button');
+    if (button && button!==restart && !matrix.contains(button)) return;
+    event.preventDefault();
+    // Cancelling touchend also suppresses the click Safari would normally send.
+    if (button===restart) {
+      const {clientX,clientY}=event.changedTouches[0];
+      if (document.elementFromPoint(clientX,clientY)===restart) tapRestart();
+    }
+  },{capture:true,passive:false});
+  restart.addEventListener('click',tapRestart);
+  function tapRestart() {
     if (restart.hidden || controlPointers.size || ball.state.magnet) return;
     const now=performance.now();
     if (firstTap===null || now-firstTap>450) {
@@ -420,7 +443,7 @@
     updateRestart(0);
     updateMagnetIcon();
     update();
-  });
+  }
   function animateBall(time) {
     const tcp=currentGeometry?.sites.link_tcp;
     if (lastBallFrame!==null) {
