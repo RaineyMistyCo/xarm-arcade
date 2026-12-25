@@ -41,7 +41,7 @@ test('arm preview returns to the current ball position even after crossing the a
   assert.deepEqual(camera.view(480,304,ball,false),home);
 });
 
-test('only a new upward release can restart a canceled camera',()=>{
+test('a downward release keeps the camera home until the rebound',()=>{
   const camera=createCamera();
   const ball={z:4,vz:2,held:false};
   const home=camera.view(480,304,ball);
@@ -161,4 +161,38 @@ test('collision reports impact speed without changing the physics',()=>{
   assert.ok(hits[0][2]>5);
   const resting=createBallPhysics({onImpact:()=>assert.fail('resting impact')});
   resting.step(.05,null);
+});
+
+test('a downward slam follows the rebound through arm preview, apex and descent',()=>{
+  const {createBallPhysics}=require('../src/ball_physics');
+  const camera=createCamera();
+  const ball=createBallPhysics({x:0,z:0.5,onImpact:camera.onImpact});
+  const tcp=[0,0,0.5];
+  ball.setMagnet(true,tcp);
+  ball.setMagnet(false,tcp,{x:0,z:-12});
+  const view=arm=>camera.view(480,304,ball.state,arm);
+  const home=view(false);
+  camera.launch(ball.state);
+  const phases=new Set();
+  for (let frame=0;frame<90;frame++) {
+    const {z,vz}=ball.step(1/60,null);
+    assert.deepEqual(view(true),home);
+    const tracked=view(false);
+    if (z>2) {
+      phases.add(vz>0 ? 'up' : 'down');
+      const y=tracked.originY-z*tracked.scale;
+      assert.ok(y>0 && y<304);
+    }
+  }
+  assert.deepEqual([...phases],['up','down']);
+});
+
+test('reset cancels a pending rebound',()=>{
+  const camera=createCamera();
+  const ball={z:3,vz:8,held:false};
+  const home=camera.view(480,304,ball);
+  camera.launch({vz:-12,held:false});
+  camera.reset();
+  camera.onImpact();
+  assert.deepEqual(camera.view(480,304,ball),home);
 });

@@ -6,15 +6,22 @@
   'use strict';
 
   function createCamera() {
-    let following=false;
+    let following=false,waitingForRebound=false;
 
     function launch(ball) {
       following=!ball.held && ball.vz>0;
+      waitingForRebound=!ball.held && ball.vz<0;
     }
     function reset() {
-      const changed=following;
+      const changed=following || waitingForRebound;
       following=false;
+      waitingForRebound=false;
       return changed;
+    }
+    function onImpact() {
+      if (!waitingForRebound) return;
+      waitingForRebound=false;
+      following=true;
     }
     function view(width,height,ball,armView=false) {
       const scale=Math.min(width/2,height/1.26);
@@ -57,7 +64,7 @@
       }
       ctx.restore();
     }
-    return {launch,reset,view,drawTrail};
+    return {launch,reset,onImpact,view,drawTrail};
   }
 
   function createImpact() {

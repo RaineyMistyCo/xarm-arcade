@@ -149,7 +149,12 @@
   });
   let currentGeometry;
   const impact=window.FlightView.createImpact();
-  const ball=window.BallPhysics.createBallPhysics({onImpact:impact.start});
+  const ball=window.BallPhysics.createBallPhysics({
+    onImpact(x,z,speed) {
+      impact.start(x,z,speed);
+      camera.onImpact();
+    }
+  });
   const readTilt=window.Tilt.createReader(window,document.getElementById('enableTilt'));
   const throwVelocity=window.ThrowVelocity.createThrowVelocitySampler();
   const heightRecord=window.HeightRecord.createHeightRecord();
