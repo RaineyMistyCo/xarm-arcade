@@ -11,13 +11,30 @@
   const controls = document.getElementById('controls');
   const camera = window.FlightView.createCamera();
   const drawGraffiti = window.FlightView.createGraffiti(window.GRAFFITI);
-  function showArm() {
-    if (camera.reset()) draw();
+  // Holding a control temporarily overrides the view, not the flight itself.
+  const controlPointers=new Set();
+  let armPreviewUntil=0;
+  function previewArm() {
+    armPreviewUntil=performance.now()+250;
+    draw();
   }
-  // Capture the initial contact, including axis labels and gaps between buttons.
-  controls.addEventListener('pointerdown',showArm,true);
-  // Ignore the click synthesized after the throwing pointer is released.
-  controls.addEventListener('click',event=>{ if (event.detail===0) showArm(); },true);
+  controls.addEventListener('pointerdown',event=>{
+    controlPointers.add(event.pointerId);
+    armPreviewUntil=0;
+    draw();
+  },true);
+  function releaseView(event) {
+    if (controlPointers.delete(event.pointerId)) draw();
+  }
+  // Release outside the controller and interrupted touches must also end the preview.
+  for (const type of ['pointerup','pointercancel','lostpointercapture'])
+    document.addEventListener(type,releaseView,true);
+  document.addEventListener('visibilitychange',()=>{
+    if (document.hidden) controlPointers.clear();
+  });
+  controls.addEventListener('keydown',event=>{
+    if (event.key==='Enter' || event.key===' ') previewArm();
+  },true);
   let pendingGridFrame=null,pendingGridDuration=140,lastDragSample=null;
   function clearPendingGridFrame() {
     if (pendingGridFrame!==null) cancelAnimationFrame(pendingGridFrame);
@@ -125,7 +142,7 @@
       Math.abs(simulator.levelAngle(5,best)) ? level : best,0);
   window.J5Wheel.attachWheelSelection([canvas,matrix,j5List],{
     count,
-    onInput:showArm,
+    onInput:previewArm,
     homeLevel:homeJ5Level,
     getLevel:()=>state.j5,
     setLevel:level=>{state.j5=level;update();}
@@ -152,9 +169,10 @@
     const wasHeld=ball.state.held;
     const velocity=pressed ? gripperVelocity : throwVelocity.velocity(performance.now());
     ball.setMagnet(pressed,currentGeometry?.sites.link_tcp,velocity);
-    if (pressed) camera.reset();
+    if (ball.state.held) camera.reset();
     if (!pressed && wasHeld) {
       heightRecord.startThrow(ball.state);
+      armPreviewUntil=0;
       camera.launch(ball.state);
     }
     if (!pressed) throwVelocity.reset();
@@ -248,7 +266,8 @@
     const W=box.width,H=box.height;
     if (!W || !H) return;
     ctx.clearRect(0,0,W,H);
-    const view=camera.view(W,H,ball.state);
+    const armView=controlPointers.size>0 || ball.state.magnet || performance.now()<armPreviewUntil;
+    const view=camera.view(W,H,ball.state,armView);
     const {scale,originX,originY}=view;
     ball.setBounds(-originX/scale,(W-originX)/scale);
     const project=p=>({x:originX+p[0]*scale,y:originY-p[2]*scale});
@@ -298,7 +317,7 @@
     ctx.beginPath();ctx.ellipse(center.x,surfaceY(center.x)+5,radius*1.15,3,0,0,Math.PI*2);
     ctx.fillStyle=palette.page+'50';ctx.fill();
     const squash=impact.draw(ctx,view,radius,palette.goldLight);
-    camera.drawTrail(ctx,sphere,center,radius,palette.goldLight,surfaceY(center.x));
+    if (!armView) camera.drawTrail(ctx,sphere,center,radius,palette.goldLight,surfaceY(center.x));
     ctx.save();
     if (squash && !sphere.held) {
       // Anchor the visual deformation to the bottom of the ball.

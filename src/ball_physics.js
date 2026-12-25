@@ -20,7 +20,7 @@
     const state={
       x:options.x??0.3,z:options.z??radius,
       vx:options.vx??0,vz:options.vz??0,
-      radius,held:false,magnet:false,peakHeight:0
+      radius,held:false,magnet:false,attracted:false,peakHeight:0
     };
     function surfaceAt(x) {
       const cornerRadius=0.08;
@@ -79,6 +79,7 @@
     }
     function step(dt,tcp,velocity={x:0,z:0},tilt=0) {
       if (!Number.isFinite(dt) || dt<=0) return state;
+      state.attracted=false;
       const elapsed=Math.min(dt,0.05);
       const count=Math.max(1,Math.ceil(elapsed/(1/120)));
       const h=elapsed/count;
@@ -104,6 +105,7 @@
             continue;
           }
           if (distance<magnetRange) {
+            state.attracted=true;
             const proximity=1-distance/magnetRange;
             const acceleration=1400*proximity**4;
             state.vx+=acceleration*dx/distance*h;
@@ -140,7 +142,7 @@
           state.vx*=Math.exp(-3*h);
         }
       }
-      if (!state.held && !state.magnet)
+      if (!state.held && !state.attracted)
         state.peakHeight=Math.max(state.peakHeight,state.z-radius);
       return state;
     }

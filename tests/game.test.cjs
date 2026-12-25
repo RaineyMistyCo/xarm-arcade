@@ -71,8 +71,11 @@ for (const pointerType of ['mouse', 'touch']) {
       }
     }
     function pointer(type, col) {
-      matrix.events[type]({type, pointerType, pointerId:1, button:0, buttons:1,
-        clientX:20*col+10, clientY:170, timeStamp:time, preventDefault:noop});
+      const event={type,pointerType,pointerId:1,button:0,buttons:1,
+        clientX:20*col+10,clientY:170,timeStamp:time,preventDefault:noop};
+      scope.document.events[type]?.(event);
+      elements.controls.events[type]?.(event);
+      matrix.events[type](event);
     }
     assert.equal(matrix.children.length, 20);
     assert.ok(matrix.children.every(row => row.children.length === 20));
@@ -88,7 +91,6 @@ for (const pointerType of ['mouse', 'touch']) {
     }
     assert.equal(ballPeak.textContent, '0');
     pointer('pointerup', 9);
-    elements.controls.events.click({detail:1});
     assert.equal(magnet.dataset.state, 'idle');
     tick(20);
     assert.ok(Number(ballPeak.textContent) > 1200, ballPeak.textContent);
@@ -97,15 +99,30 @@ for (const pointerType of ['mouse', 'touch']) {
     assert.equal(elements.ballRecord.textContent, '新纪录 · ' + ballPeak.textContent + ' mm');
     assert.ok(ballY>=304*0.32 && ballY<304*0.5,'rising ball leads the camera');
     const peak=Number(ballPeak.textContent);
-    if (pointerType==='touch') {
-      elements.controls.events.pointerdown({pointerType});
-    } else {
-      j5List.events.wheel({deltaX:0,deltaY:1,deltaMode:0,preventDefault:noop});
+    for (const end of ['pointerup','pointercancel','lostpointercapture']) {
+      pointer('pointerdown',9);
+      assert.ok(ballY<0,'press restores the arm immediately');
+      tick(2);
+      assert.ok(ballY<0,'arm stays visible while pressed');
+      pointer(end,9);
+      assert.ok(ballY>0 && ballY<304,'release resumes this flight');
+      tick(1);
     }
-    assert.ok(ballY<0,'controller input restores the arm immediately');
-    tick(2);
-    assert.ok(ballY<0,'the same flight does not restart tracking');
-    assert.ok(Number(ballPeak.textContent)>=peak);
+    assert.ok(Number(ballPeak.textContent)>peak);
+    assert.equal(elements.ballRecord.textContent,'新纪录 · ' + ballPeak.textContent + ' mm');
+
+    // Two independent controller contacts keep the arm visible until both end.
+    elements.controls.events.pointerdown({pointerId:2});
+    elements.controls.events.pointerdown({pointerId:3});
+    scope.document.events.pointerup({pointerId:2});
+    assert.ok(ballY<0);
+    scope.document.events.pointerup({pointerId:3});
+    assert.ok(ballY>0 && ballY<304);
+
+    j5List.events.wheel({deltaX:0,deltaY:1,deltaMode:0,preventDefault:noop});
+    assert.ok(ballY<0);
+    tick(17);
+    assert.ok(ballY>0 && ballY<304,'wheel preview ends automatically');
   });
 }
 

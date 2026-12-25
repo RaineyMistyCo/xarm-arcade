@@ -16,7 +16,7 @@
       following=false;
       return changed;
     }
-    function view(width,height,ball) {
+    function view(width,height,ball,armView=false) {
       const scale=Math.min(width/2,height/1.26);
       const home=height-0.18*scale;
       // A bounded velocity offset gives the camera lag without frame-rate dependence.
@@ -24,7 +24,7 @@
       const vz=ball.vz;
       const lag=0.18*(vz/Math.hypot(vz,9))*(Math.abs(vz)/Math.hypot(vz,1.25));
       const target=height*(0.5-lag)+ball.z*scale;
-      const originY=following ? Math.max(home,target) : home;
+      const originY=following && !armView ? Math.max(home,target) : home;
       return {scale,originX:width/2,originY};
     }
     function drawTrail(ctx,ball,center,radius,color,floorY) {

@@ -27,13 +27,13 @@
       const currentMm=Math.max(0,Math.round((ball.z-ball.radius)*1000));
       const bestMm=Math.max(0,Math.round(ball.peakHeight*1000));
       if (flight) {
-        if (!ball.held && !ball.magnet) {
+        if (!ball.held && !ball.attracted) {
           flight.peakMm=Math.max(flight.peakMm,currentMm);
           const medal=medalFor(flight.peakMm,flight.previousMm);
           if (medal) badge={medal,mm:flight.peakMm,hideAt:Infinity};
         }
         // Only the first ascent counts. A bounce cannot start another throw.
-        if (ball.held || ball.magnet || ball.vz<=0) {
+        if (ball.held || ball.attracted || ball.vz<=0) {
           if (badge) badge.hideAt=time+holdMs;
           flight=null;
         }

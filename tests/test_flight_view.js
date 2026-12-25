@@ -25,6 +25,22 @@ test('tracking preserves scale and returns continuously on descent across screen
   }
 });
 
+test('arm preview returns to the current ball position even after crossing the apex',()=>{
+  const camera=createCamera();
+  const ball={z:12,vz:8,held:false};
+  const home=camera.view(480,304,ball);
+  camera.launch(ball);
+  for (const vz of [8,0,-8]) {
+    ball.vz=vz;
+    assert.deepEqual(camera.view(480,304,ball,true),home);
+    const view=camera.view(480,304,ball,false);
+    const y=view.originY-ball.z*view.scale;
+    assert.ok(vz>0 ? y<152 : vz<0 ? y>152 : y===152);
+  }
+  camera.reset();
+  assert.deepEqual(camera.view(480,304,ball,false),home);
+});
+
 test('only a new upward release can restart a canceled camera',()=>{
   const camera=createCamera();
   const ball={z:4,vz:2,held:false};
