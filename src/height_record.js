@@ -20,20 +20,26 @@
     function startThrow(ball) {
       badge=null;
       // Freeze the comparison before the physics loop updates the live record.
-      flight=ball.vz>0 ? {previousMm:Math.round(ball.peakHeight*1000),peakMm:0} : null;
+      flight=ball.vz===0 ? null : {
+        previousMm:Math.round(ball.peakHeight*1000),peakMm:0,
+        waitingForRebound:ball.vz<0
+      };
     }
 
     function update(time,ball) {
       const currentMm=Math.max(0,Math.round((ball.z-ball.radius)*1000));
       const bestMm=Math.max(0,Math.round(ball.peakHeight*1000));
       if (flight) {
-        if (!ball.held && !ball.attracted) {
+        // A downward release starts its first ascent after hitting the floor.
+        if (ball.vz>0) flight.waitingForRebound=false;
+        if (!flight.waitingForRebound && !ball.held && !ball.attracted) {
           flight.peakMm=Math.max(flight.peakMm,currentMm);
           const medal=medalFor(flight.peakMm,flight.previousMm);
           if (medal) badge={medal,mm:flight.peakMm,hideAt:Infinity};
         }
-        // Only the first ascent counts. A bounce cannot start another throw.
-        if (ball.held || ball.attracted || ball.vz<=0) {
+        // End at the first apex, on capture, or if the ball settles without rising.
+        if (ball.held || ball.attracted || ball.vz===0 ||
+            (!flight.waitingForRebound && ball.vz<0)) {
           if (badge) badge.hideAt=time+holdMs;
           flight=null;
         }

@@ -57,3 +57,37 @@ test('a quick rethrow clears the old badge and uses the latest record',()=>{
   record.startThrow(ball(0,0,2000));
   assert.equal(record.update(500,ball(1800,1,2000)).medal,null);
 });
+
+test('a downward throw scores its first rebound against the pre-release record',()=>{
+  const {createBallPhysics}=require('../src/ball_physics');
+  const physics=createBallPhysics({x:0,z:0.5});
+  const record=createHeightRecord();
+  const tcp=[0,0,0.5];
+  physics.state.peakHeight=2.5;
+  assert.equal(physics.setMagnet(true,tcp),'held');
+  physics.setMagnet(false,tcp,{x:0,z:-12});
+  record.startThrow(physics.state);
+  const medals=new Set();
+  let result;
+  for (let frame=1;frame<=120;frame++) {
+    const state=physics.step(1/60,null);
+    result=record.update(frame*1000/60,state);
+    if (frame===1) {
+      assert.ok(state.vz<0);
+      assert.equal(result.medal,null);
+    }
+    if (result.medal) medals.add(result.medal);
+  }
+  assert.ok(result.bestMm>2900);
+  assert.equal(result.badgeMm,result.bestMm);
+  assert.deepEqual([...medals],['bronze','silver','gold']);
+});
+
+test('a cancelled downward throw cannot award a later unrelated ascent',()=>{
+  for (const stop of [{held:true},{attracted:true},{vz:0}]) {
+    const record=createHeightRecord();
+    record.startThrow(ball(500,-12,2000));
+    record.update(10,{...ball(100,-12,2000),...stop});
+    assert.equal(record.update(500,ball(3000,1,3000)).medal,null);
+  }
+});
