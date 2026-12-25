@@ -48,7 +48,11 @@
       return {currentMm,bestMm,badgeMm:badge?.mm??null,medal:badge?.medal??null};
     }
 
-    return {startThrow,update};
+    function reset() {
+      flight=null;
+      badge=null;
+    }
+    return {startThrow,update,reset};
   }
 
   return {createHeightRecord};

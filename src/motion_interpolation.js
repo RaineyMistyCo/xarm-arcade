@@ -88,7 +88,13 @@
         onFrame({...current});
       }
     }
-    return {setTarget,retime,getCurrent:()=>current===null?null:{...current}};
+    function reset() {
+      if (frameId!==null) cancelFrame(frameId);
+      frameId=null;
+      motions.clear();
+      current=target=null;
+    }
+    return {setTarget,retime,reset,getCurrent:()=>current===null?null:{...current}};
   }
   return {createJointAnimator};
 });

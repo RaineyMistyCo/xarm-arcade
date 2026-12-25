@@ -64,7 +64,7 @@
       }
       ctx.restore();
     }
-    return {launch,reset,onImpact,view,drawTrail};
+    return {launch,reset,onImpact,view,drawTrail,get following(){return following;}};
   }
 
   function createImpact() {

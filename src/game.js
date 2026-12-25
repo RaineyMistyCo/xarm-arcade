@@ -5,7 +5,8 @@
 
   const simulator = window.XArmSimulator.createSimulator(model);
   const count = simulator.count;
-  const state = {j2: null, j3: null, j5: null, dragPose:null};
+  const initialPose = {j2: null, j3: null, j5: null, dragPose:null};
+  const state = {...initialPose};
   const {shownLevel} = simulator;
   const matrix = document.getElementById('matrix');
   const controls = document.getElementById('controls');
@@ -155,6 +156,7 @@
       camera.onImpact();
     }
   });
+  const initialBall={...ball.state};
   const readTilt=window.Tilt.createReader(window,document.getElementById('enableTilt'));
   const throwVelocity=window.ThrowVelocity.createThrowVelocitySampler();
   const heightRecord=window.HeightRecord.createHeightRecord();
@@ -387,6 +389,38 @@
   new ResizeObserver(draw).observe(canvas);
   update();
   let lastBallFrame=null,lastTcp=null;
+  const restart=document.getElementById('restart');
+  let descentSeconds=0,firstTap=null;
+  function updateRestart(dt) {
+    descentSeconds=camera.following && ball.state.vz<0 ? descentSeconds+dt : 0;
+    const hidden=descentSeconds<2 || controlPointers.size>0 || ball.state.magnet;
+    if (hidden) firstTap=null;
+    if (restart.hidden!==hidden) restart.hidden=hidden;
+  }
+  restart.addEventListener('click',()=>{
+    if (restart.hidden || controlPointers.size || ball.state.magnet) return;
+    const now=performance.now();
+    if (firstTap===null || now-firstTap>450) {
+      firstTap=now;
+      return;
+    }
+    clearPendingGridFrame();
+    lastDragSample=lastBallFrame=lastTcp=null;
+    pendingGridDuration=140;
+    armPreviewUntil=0;
+    gripperVelocity={x:0,z:0};
+    throwVelocity.reset();
+    camera.reset();
+    heightRecord.reset();
+    animator.reset();
+    Object.assign(state,initialPose);
+    Object.assign(ball.state,initialBall,{peakHeight:ball.state.peakHeight});
+    ballRecord.hidden=true;
+    ballHeight.textContent='0';
+    updateRestart(0);
+    updateMagnetIcon();
+    update();
+  });
   function animateBall(time) {
     const tcp=currentGeometry?.sites.link_tcp;
     if (lastBallFrame!==null) {
@@ -401,6 +435,7 @@
       ball.step(dt,tcp,gripperVelocity,readTilt());
       if (ball.state.held || (ball.state.vz===0 && ball.state.z<=ball.groundHeight(ball.state.x)+ball.state.radius))
         camera.reset();
+      updateRestart(dt);
       if (!wasHeld && ball.state.held) throwVelocity.reset();
       if (ball.state.held) throwVelocity.push(time,ball.state.x,ball.state.z);
       else if (wasHeld) throwVelocity.reset();

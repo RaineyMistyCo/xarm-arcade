@@ -54,8 +54,13 @@ for (const pointerType of ['mouse', 'touch']) {
     scope.window = scope;
     vm.createContext(scope);
     const files=loadAssets(html,pointerType==='mouse' ? 'file:' : 'https:',123);
+    let physics;
     for (const source of files.scripts) {
       const path=source.src.split('?')[0];
+      if (path==='./src/game.js') {
+        const create=scope.BallPhysics.createBallPhysics;
+        scope.BallPhysics.createBallPhysics=options=>(physics=create(options));
+      }
       vm.runInContext(read(path), scope, {filename:path});
     }
     for (const type of ['selectstart','contextmenu','copy']) {
@@ -124,6 +129,40 @@ for (const pointerType of ['mouse', 'touch']) {
     assert.ok(ballY<0);
     tick(17);
     assert.ok(ballY>0 && ballY<304,'wheel preview ends automatically');
+
+    // Extend the real throw so the descent lasts beyond the double-tap window.
+    const {restart,ballHeight,ballRecord}=elements;
+    physics.state.vz=35;
+    for (let i=0;i<240 && physics.state.vz>0;i++) {
+      tick(1);
+      assert.equal(restart.hidden,true);
+    }
+    assert.ok(physics.state.vz<0);
+    tick(123);
+    assert.equal(restart.hidden,true);
+    tick(2);
+    assert.equal(restart.hidden,false);
+    const best=ballPeak.textContent;
+    const tap=()=>restart.events.click();
+    tap();
+    tick(32);
+    tap();
+    assert.equal(restart.hidden,false);
+    assert.ok(Number(ballHeight.textContent)>0);
+    tick(8);
+    tap();
+    assert.equal(restart.hidden,true);
+    assert.equal(ballRecord.hidden,true);
+    assert.equal(ballHeight.textContent,'0');
+    assert.equal(physics.state.x,0.3);
+    assert.equal(physics.state.vz,0);
+    assert.ok([...matrix.children.flatMap(row=>row.children),...j5List.children]
+      .every(button=>button.getAttribute('aria-pressed')==='false'));
+    tick(2);
+    assert.equal(ballPeak.textContent,best);
+    pointer('pointerdown',1);
+    tick(15);
+    assert.equal(magnet.dataset.state,'held');
   });
 }
 
