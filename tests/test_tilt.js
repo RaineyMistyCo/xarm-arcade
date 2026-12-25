@@ -40,9 +40,10 @@ test('tilt leaves flight, bounces and magnetic pickup unchanged',()=>{
 function phone(sensors) {
   const events={};
   const addEventListener=(name,fn)=>{events[name]=fn;};
-  const button={hidden:true,dataset:{},addEventListener};
+  const button={hidden:true,dataset:{},addEventListener(type,fn){this[type]=fn;}};
   const win={navigator:{maxTouchPoints:1},...sensors,screen:{orientation:{angle:0}},
-    document:{addEventListener},addEventListener,setTimeout:()=>{}};
+    document:{addEventListener},addEventListener,removeEventListener(type){delete events[type];},
+    setTimeout:fn=>{events.timeout=fn;}};
   return {events,button,win,read:createReader(win,button)};
 }
 
@@ -52,13 +53,13 @@ test('permission can be retried and valid readings dismiss the button',async()=>
   const {events,button,read}=phone({
     DeviceOrientationEvent:{requestPermission:async()=>permission}
   });
+  await Promise.resolve();
   assert.equal(button.hidden,false);
-  await events.click();
   assert.equal(button.dataset.error,'denied');
   assert.equal(events.deviceorientation,undefined);
   assert.equal(read(),0);
   permission='granted';
-  await events.click();
+  await button.click();
   events.deviceorientation({beta:null,gamma:null});
   assert.equal(button.hidden,false);
   events.deviceorientation({beta:0,gamma:55});
@@ -73,7 +74,7 @@ test('motion data can roll the ball when orientation readings are missing',async
     const {events,button,read}=phone({
       DeviceMotionEvent:{requestPermission:async()=>'granted'}
     });
-    await events.click();
+    await Promise.resolve();
     for (let i=0;i<20;i++)
       events.devicemotion({accelerationIncludingGravity:{x:-8*sign,y:0,z:5*sign}});
     assert.equal(button.hidden,true);
@@ -92,15 +93,16 @@ test('moderate tilt moves the ball gently',()=>{
   assert.equal(read(),response(55,29,0));
 });
 
-test('iPhone requests motion on tap and keeps the same direction across vertical',async()=>{
+test('iPhone reuses granted motion permission on load and keeps the same direction across vertical',async()=>{
   let requests=0;
   const {events,win,read,button}=phone({
     DeviceMotionEvent:{requestPermission:async()=>{requests++;return 'granted';}},
     DeviceOrientationEvent:{requestPermission:async()=>'denied'},
     navigator:{userAgent:'iPhone',maxTouchPoints:5}
   });
-  assert.equal(requests,0);
-  await events.click();
+  assert.equal(requests,1);
+  await Promise.resolve();
+  assert.equal(button.hidden,true);
   assert.equal(requests,1);
   function roll(x,y,z) {
     for (let i=0;i<30;i++) {
@@ -160,4 +162,37 @@ test('equal increases in tilt produce larger speed gains at steep angles',()=>{
   assert.ok(speeds[1]>0 && speeds[1]<0.15);
   for(let i=2;i<speeds.length;i++)
     assert.ok(speeds[i]-speeds[i-1]>speeds[i-1]-speeds[i-2]);
+});
+
+test('Safari prompts on the first gesture only when automatic startup needs one',async()=>{
+  for (const gesture of ['touchend','click']) {
+    let requests=0;
+    const {events,button,read}=phone({
+      DeviceMotionEvent:{async requestPermission(){
+        if (++requests===1) throw Object.assign(new Error(),{name:'NotAllowedError'});
+        return 'granted';
+      }}
+    });
+    await Promise.resolve();
+    assert.equal(button.hidden,true);
+    assert.equal(events.devicemotion,undefined);
+    await events[gesture]();
+    assert.equal(requests,2);
+    assert.equal(events.touchend,undefined);
+    assert.equal(events.click,undefined);
+    events.devicemotion({accelerationIncludingGravity:{x:-8,y:0,z:5}});
+    assert.ok(read()>0);
+    events.timeout();
+    assert.equal(button.hidden,true);
+  }
+});
+
+test('no sensor data exposes a manual retry without prompting on every gesture',async()=>{
+  const {events,button}=phone({DeviceOrientationEvent:{}});
+  assert.equal(button.hidden,true);
+  events.timeout();
+  assert.equal(button.hidden,false);
+  await button.click();
+  events.deviceorientation({beta:0,gamma:0});
+  assert.equal(button.hidden,true);
 });

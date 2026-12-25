@@ -65,29 +65,41 @@
       });
     }
 
-    async function enable() {
-      button.disabled=true;
+    function showRetry(reason) {
+      if (!button || receiving) return;
+      button.dataset.error=reason;
+      button.hidden=false;
+    }
+
+    function firstGesture() {
+      win.removeEventListener('touchend',firstGesture,true);
+      win.removeEventListener('click',firstGesture,true);
+      return enable(false);
+    }
+
+    async function enable(onLoad) {
+      if (button) button.disabled=true;
       try {
         if (permission && await permission.requestPermission()!=='granted') {
-          button.dataset.error='denied';
+          showRetry('denied');
           return;
         }
-        delete button.dataset.error;
+        if (button) delete button.dataset.error;
         listen();
-        win.setTimeout(()=>{
-          if (!receiving) button.dataset.error='unavailable';
-        },2000);
-      } catch {
-        button.dataset.error='unavailable';
+        if (permission || win.navigator?.maxTouchPoints)
+          win.setTimeout(()=>showRetry('unavailable'),2000);
+      } catch (error) {
+        // Safari can reuse an existing grant on load, but a prompt needs a gesture.
+        if (onLoad && error.name==='NotAllowedError') {
+          win.addEventListener('touchend',firstGesture,{capture:true,passive:true});
+          win.addEventListener('click',firstGesture,true);
+        } else showRetry('unavailable');
       } finally {
-        button.disabled=false;
+        if (button) button.disabled=false;
       }
     }
-    if (!permission) listen();
-    if (button && (permission || win.navigator?.maxTouchPoints)) {
-      button.hidden=false;
-      button.addEventListener('click',enable);
-    }
+    button?.addEventListener('click',()=>enable(false));
+    enable(true);
     return ()=>value;
   }
 
