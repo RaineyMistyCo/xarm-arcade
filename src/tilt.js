@@ -25,81 +25,79 @@
   function createReader(win,button) {
     const orientation=win.DeviceOrientationEvent;
     const motion=win.DeviceMotionEvent;
-    if (!orientation && !motion) return ()=>0;
+    if (!button || (!orientation && !motion)) return ()=>0;
     const iphone=/iPhone|iPod/.test(win.navigator?.userAgent ?? '');
     const sensors=iphone ? [motion,orientation] : [orientation,motion];
     const permission=sensors.find(api=>typeof api?.requestPermission==='function');
-    let value=0,receiving=false,listening=false,lastPrimary=-Infinity;
+    let value=0,enabled=false,lastPrimary=-Infinity,timeout=null;
     const angle=()=>win.screen?.orientation?.angle ?? win.orientation ?? 0;
 
     function sample(next) {
+      if (timeout!==null) {
+        win.clearTimeout(timeout);
+        timeout=null;
+      }
       value=next;
-      if (!receiving && button) button.hidden=true;
-      receiving=true;
     }
-    function listen() {
-      if (listening) return;
-      listening=true;
-      win.addEventListener('deviceorientation',({beta,gamma})=>{
-        if (!Number.isFinite(beta) || !Number.isFinite(gamma)) return;
-        if (iphone && Date.now()-lastPrimary<500) return;
-        if (!iphone) lastPrimary=Date.now();
-        sample(response(beta,gamma,angle()));
-      });
-      // iPhone exposes gravity directly after subtracting user acceleration.
-      // Its direction must stay stable even when the screen passes vertical.
-      win.addEventListener('devicemotion',({accelerationIncludingGravity:g,acceleration:a})=>{
-        if ((!iphone && Date.now()-lastPrimary<500) || !g ||
-            ![g.x,g.y,g.z].every(Number.isFinite)) return;
-        const x=g.x-(a?.x??0), y=g.y-(a?.y??0), z=g.z-(a?.z??0);
-        const length=Math.hypot(x,y,z);
-        if (!Number.isFinite(length) || length<7 || length>13) return;
-        if (iphone) lastPrimary=Date.now();
-        const scale=(iphone || z<0 ? -1 : 1)/length;
-        const next=fromGravity(-x*scale,y*scale,angle());
-        sample(next===0 ? 0 : value+(next-value)*0.2);
-      });
-      win.document.addEventListener('visibilitychange',()=>{
-        value=0;
-        lastPrimary=-Infinity;
-      });
+    function onOrientation({beta,gamma}) {
+      if (!Number.isFinite(beta) || !Number.isFinite(gamma)) return;
+      if (iphone && Date.now()-lastPrimary<500) return;
+      if (!iphone) lastPrimary=Date.now();
+      sample(response(beta,gamma,angle()));
     }
-
-    function showRetry(reason) {
-      if (!button || receiving) return;
-      button.dataset.error=reason;
-      button.hidden=false;
+    // Subtract user acceleration to keep the direction stable past vertical.
+    function onMotion({accelerationIncludingGravity:g,acceleration:a}) {
+      if ((!iphone && Date.now()-lastPrimary<500) || !g ||
+          ![g.x,g.y,g.z].every(Number.isFinite)) return;
+      const x=g.x-(a?.x??0), y=g.y-(a?.y??0), z=g.z-(a?.z??0);
+      const length=Math.hypot(x,y,z);
+      if (!Number.isFinite(length) || length<7 || length>13) return;
+      if (iphone) lastPrimary=Date.now();
+      const scale=(iphone || z<0 ? -1 : 1)/length;
+      const next=fromGravity(-x*scale,y*scale,angle());
+      sample(next===0 ? 0 : value+(next-value)*0.2);
+    }
+    function clearReading() {
+      value=0;
+      lastPrimary=-Infinity;
+    }
+    function disable() {
+      enabled=false;
+      win.removeEventListener('deviceorientation',onOrientation);
+      win.removeEventListener('devicemotion',onMotion);
+      win.clearTimeout(timeout);
+      timeout=null;
+      clearReading();
+      button.setAttribute('aria-pressed','false');
     }
 
-    function firstGesture() {
-      win.removeEventListener('touchend',firstGesture,true);
-      win.removeEventListener('click',firstGesture,true);
-      return enable(false);
-    }
-
-    async function enable(onLoad) {
-      if (button) button.disabled=true;
+    button.hidden=false;
+    win.document.addEventListener('visibilitychange',clearReading);
+    button.addEventListener('click',async()=>{
+      if (enabled) return disable();
+      if (button.disabled) return;
+      button.disabled=true;
+      delete button.dataset.error;
       try {
         if (permission && await permission.requestPermission()!=='granted') {
-          showRetry('denied');
+          button.dataset.error='denied';
           return;
         }
-        if (button) delete button.dataset.error;
-        listen();
-        if (permission || win.navigator?.maxTouchPoints)
-          win.setTimeout(()=>showRetry('unavailable'),2000);
-      } catch (error) {
-        // Safari can reuse an existing grant on load, but a prompt needs a gesture.
-        if (onLoad && error.name==='NotAllowedError') {
-          win.addEventListener('touchend',firstGesture,{capture:true,passive:true});
-          win.addEventListener('click',firstGesture,true);
-        } else showRetry('unavailable');
+        enabled=true;
+        button.setAttribute('aria-pressed','true');
+        win.addEventListener('deviceorientation',onOrientation);
+        win.addEventListener('devicemotion',onMotion);
+        timeout=win.setTimeout(()=>{
+          disable();
+          button.dataset.error='unavailable';
+        },2000);
+      } catch {
+        disable();
+        button.dataset.error='unavailable';
       } finally {
-        if (button) button.disabled=false;
+        button.disabled=false;
       }
-    }
-    button?.addEventListener('click',()=>enable(false));
-    enable(true);
+    });
     return ()=>value;
   }
 

@@ -40,20 +40,20 @@ test('tilt leaves flight, bounces and magnetic pickup unchanged',()=>{
 function phone(sensors) {
   const events={};
   const addEventListener=(name,fn)=>{events[name]=fn;};
-  const button={hidden:true,dataset:{},addEventListener(type,fn){this[type]=fn;}};
+  const button={hidden:true,dataset:{},setAttribute(k,v){this[k]=v;},addEventListener(type,fn){this[type]=fn;}};
   const win={navigator:{maxTouchPoints:1},...sensors,screen:{orientation:{angle:0}},
     document:{addEventListener},addEventListener,removeEventListener(type){delete events[type];},
-    setTimeout:fn=>{events.timeout=fn;}};
+    setTimeout:fn=>{events.timeout=fn;return 1;},clearTimeout(){delete events.timeout;}};
   return {events,button,win,read:createReader(win,button)};
 }
 
-test('permission can be retried and valid readings dismiss the button',async()=>{
+test('permission can be retried and valid readings keep the toggle visible',async()=>{
   assert.equal(createReader({})(),0);
   let permission='denied';
   const {events,button,read}=phone({
     DeviceOrientationEvent:{requestPermission:async()=>permission}
   });
-  await Promise.resolve();
+  await button.click();
   assert.equal(button.hidden,false);
   assert.equal(button.dataset.error,'denied');
   assert.equal(events.deviceorientation,undefined);
@@ -63,7 +63,7 @@ test('permission can be retried and valid readings dismiss the button',async()=>
   events.deviceorientation({beta:null,gamma:null});
   assert.equal(button.hidden,false);
   events.deviceorientation({beta:0,gamma:55});
-  assert.equal(button.hidden,true);
+  assert.equal(button.hidden,false);
   assert.equal(read(),1);
   events.visibilitychange();
   assert.equal(read(),0);
@@ -74,16 +74,17 @@ test('motion data can roll the ball when orientation readings are missing',async
     const {events,button,read}=phone({
       DeviceMotionEvent:{requestPermission:async()=>'granted'}
     });
-    await Promise.resolve();
+    await button.click();
     for (let i=0;i<20;i++)
       events.devicemotion({accelerationIncludingGravity:{x:-8*sign,y:0,z:5*sign}});
-    assert.equal(button.hidden,true);
+    assert.equal(button.hidden,false);
     assert.ok(read()>0.9);
   }
 });
 
 test('moderate tilt moves the ball gently',()=>{
-  const {events,read}=phone({DeviceOrientationEvent:{}});
+  const {events,read,button}=phone({DeviceOrientationEvent:{}});
+  button.click();
   events.deviceorientation({beta:55,gamma:29});
   const ball=createBallPhysics({x:0});
   for(let i=0;i<60;i++) ball.step(1/60,null,undefined,read());
@@ -93,16 +94,16 @@ test('moderate tilt moves the ball gently',()=>{
   assert.equal(read(),response(55,29,0));
 });
 
-test('iPhone reuses granted motion permission on load and keeps the same direction across vertical',async()=>{
+test('iPhone requests motion permission on tap and keeps the same direction across vertical',async()=>{
   let requests=0;
   const {events,win,read,button}=phone({
     DeviceMotionEvent:{requestPermission:async()=>{requests++;return 'granted';}},
     DeviceOrientationEvent:{requestPermission:async()=>'denied'},
     navigator:{userAgent:'iPhone',maxTouchPoints:5}
   });
-  assert.equal(requests,1);
-  await Promise.resolve();
-  assert.equal(button.hidden,true);
+  assert.equal(requests,0);
+  await button.click();
+  assert.equal(button.hidden,false);
   assert.equal(requests,1);
   function roll(x,y,z) {
     for (let i=0;i<30;i++) {
@@ -115,7 +116,7 @@ test('iPhone reuses granted motion permission on load and keeps the same directi
   assert.ok(roll(3,-9,-1)>0.025);
   assert.ok(roll(3,-9,1)>0.025);
   assert.ok(roll(-3,-9,0)<-0.025);
-  assert.equal(button.hidden,true);
+  assert.equal(button.hidden,false);
   win.screen.orientation.angle=90;
   assert.ok(roll(9,-3,0)>0.025);
   win.screen.orientation.angle=270;
@@ -164,35 +165,36 @@ test('equal increases in tilt produce larger speed gains at steep angles',()=>{
     assert.ok(speeds[i]-speeds[i-1]>speeds[i-1]-speeds[i-2]);
 });
 
-test('Safari prompts on the first gesture only when automatic startup needs one',async()=>{
-  for (const gesture of ['touchend','click']) {
-    let requests=0;
-    const {events,button,read}=phone({
-      DeviceMotionEvent:{async requestPermission(){
-        if (++requests===1) throw Object.assign(new Error(),{name:'NotAllowedError'});
-        return 'granted';
-      }}
-    });
-    await Promise.resolve();
-    assert.equal(button.hidden,true);
+test('tilt starts off, stops listening when disabled and can be enabled again',async()=>{
+  const {events,button,read}=phone({DeviceOrientationEvent:{}});
+  assert.equal(button.hidden,false);
+  assert.equal(events.deviceorientation,undefined);
+  assert.equal(events.touchend,undefined);
+  assert.equal(events.click,undefined);
+  assert.equal(read(),0);
+  for (let i=0;i<2;i++) {
+    await button.click();
+    assert.equal(button['aria-pressed'],'true');
+    events.deviceorientation({beta:0,gamma:55});
+    assert.equal(read(),1);
+    assert.equal(events.timeout,undefined);
+    await button.click();
+    assert.equal(button['aria-pressed'],'false');
+    assert.equal(button.hidden,false);
+    assert.equal(events.deviceorientation,undefined);
     assert.equal(events.devicemotion,undefined);
-    await events[gesture]();
-    assert.equal(requests,2);
-    assert.equal(events.touchend,undefined);
-    assert.equal(events.click,undefined);
-    events.devicemotion({accelerationIncludingGravity:{x:-8,y:0,z:5}});
-    assert.ok(read()>0);
-    events.timeout();
-    assert.equal(button.hidden,true);
+    assert.equal(read(),0);
   }
 });
 
-test('no sensor data exposes a manual retry without prompting on every gesture',async()=>{
+test('missing sensor data turns tilt off and allows a retry',async()=>{
   const {events,button}=phone({DeviceOrientationEvent:{}});
-  assert.equal(button.hidden,true);
+  await button.click();
   events.timeout();
-  assert.equal(button.hidden,false);
+  assert.equal(button['aria-pressed'],'false');
+  assert.equal(button.dataset.error,'unavailable');
   await button.click();
   events.deviceorientation({beta:0,gamma:0});
-  assert.equal(button.hidden,true);
+  assert.equal(button.dataset.error,undefined);
+  assert.equal(button['aria-pressed'],'true');
 });

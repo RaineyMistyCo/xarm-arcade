@@ -64,7 +64,7 @@
       }
       ctx.restore();
     }
-    return {launch,reset,onImpact,view,drawTrail,get following(){return following;}};
+    return {launch,reset,onImpact,view,drawTrail};
   }
 
   function createImpact() {
@@ -94,7 +94,7 @@
       const t=Math.min(1,age/.12);
       return strength*.19*Math.cos(t*Math.PI*1.5)*(1-t)**2;
     }
-    return {start,advance,draw};
+    return {start,advance,draw,reset(){hit=null;}};
   }
 
   function createGraffiti(entries=[],makeImage=()=>new Image()) {

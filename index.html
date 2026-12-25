@@ -11,7 +11,7 @@
 <main>
   <header>
     <h1><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M3 32h18M7 28h10l-1-5-5-3-3 3zM11 20l6-11m-1 15 6-12m-1-7 10 6-3 5-9-5M29 16l2 4-4 3"/><circle cx="18" cy="8" r="4"/><circle cx="12" cy="23" r="3"/></svg>xArm 6</h1>
-    <button id="enableTilt" type="button" hidden aria-label="启用手机倾斜控制" title="启用手机倾斜控制">
+    <button id="enableTilt" type="button" hidden aria-pressed="false" aria-label="手机倾斜控制" title="手机倾斜控制">
       <svg viewBox="0 0 24 24" aria-hidden="true">
         <g transform="rotate(24 12 12)"><rect x="7" y="3" width="10" height="18" rx="2"/><path d="M11 18h2"/></g>
         <path d="M2 10q0-4 4-6M22 14q0 4-4 6"/>
@@ -24,7 +24,7 @@
   </header>
   <section class="stage" aria-label="机械臂仿真">
     <canvas id="view" aria-label="机械臂与小球侧视图"></canvas>
-    <button id="restart" type="button" hidden aria-label="双击重新开始，保留最高纪录">
+    <button id="restart" type="button" aria-label="双击重新开始，保留最高纪录">
       <svg viewBox="0 0 18 18" aria-hidden="true"><path d="M3 4l5 5-5 5M10 4l5 5-5 5"/></svg>
     </button>
     <div class="height">当前高度<div><b id="ballHeight">0</b> mm</div>

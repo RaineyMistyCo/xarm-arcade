@@ -29,7 +29,8 @@ for (const pointerType of ['mouse', 'touch']) {
         }
       };
     }
-    for (const [,id] of html.matchAll(/ id="([^"]+)"/g)) elements[id] = element();
+    for (const [tag,id] of html.matchAll(/<[^>]* id="([^"]+)"[^>]*>/g))
+      elements[id] = {...element(),hidden:tag.includes(' hidden')};
     const {matrix, magnet, ballPeak, j5List} = elements;
     let time = 0;
     const frames = new Set();
@@ -83,6 +84,7 @@ for (const pointerType of ['mouse', 'touch']) {
       elements.controls.events[type]?.(event);
       matrix.events[type](event);
     }
+    assert.equal(elements.restart.hidden,false);
     assert.equal(matrix.children.length, 20);
     assert.ok(matrix.children.every(row => row.children.length === 20));
     assert.equal(j5List.children.length, 20);
@@ -105,8 +107,8 @@ for (const pointerType of ['mouse', 'touch']) {
     assert.equal(elements.ballRecord.textContent, '新纪录 · ' + ballPeak.textContent + ' mm');
     assert.ok(ballY>=304*0.32 && ballY<304*0.5,'rising ball leads the camera');
     const peak=Number(ballPeak.textContent);
-    // Extend the throw before its first apex to test the one-second cap.
-    physics.state.vz=35;
+    physics.state.vz=35; // Keep the ball rising through the first reset.
+    assert.equal(elements.restart.hidden,false);
     for (const end of ['pointerup','pointercancel','lostpointercapture']) {
       pointer('pointerdown',9);
       assert.ok(ballY<0,'press restores the arm immediately');
@@ -133,16 +135,7 @@ for (const pointerType of ['mouse', 'touch']) {
     assert.ok(ballY>0 && ballY<304,'wheel preview ends automatically');
 
     const {restart,ballHeight,ballRecord}=elements;
-    for (let i=0;i<240 && physics.state.vz>0;i++) {
-      tick(1);
-      assert.equal(restart.hidden,true);
-    }
-    assert.ok(physics.state.vz<0);
-    tick(61);
-    assert.equal(restart.hidden,true);
-    tick(1);
     assert.equal(restart.hidden,false);
-    const best=ballPeak.textContent;
     function touchEnd(target) {
       let prevented=false;
       scope.document.events.touchend({
@@ -167,8 +160,10 @@ for (const pointerType of ['mouse', 'touch']) {
     assert.equal(restart.hidden,false);
     assert.ok(Number(ballHeight.textContent)>0);
     tick(8);
+    assert.ok(physics.state.vz>0);
+    const best=ballPeak.textContent;
     tap();
-    assert.equal(restart.hidden,true);
+    assert.equal(restart.hidden,false);
     assert.equal(ballRecord.hidden,true);
     assert.equal(ballHeight.textContent,'0');
     assert.equal(physics.state.x,0.3);
@@ -190,7 +185,7 @@ for (const pointerType of ['mouse', 'touch']) {
     physics.state.z=physics.state.radius+(pointerType==='touch' ? 3 : 4);
     physics.state.vz=0.1;
     tick(6);
-    assert.equal(restart.hidden,true);
+    assert.equal(restart.hidden,false);
     tick(8);
     assert.equal(restart.hidden,false);
     tick(30);
@@ -200,7 +195,7 @@ for (const pointerType of ['mouse', 'touch']) {
     assert.ok(physics.state.vz>0);
     assert.equal(restart.hidden,false);
     tap();
-    assert.equal(restart.hidden,true);
+    assert.equal(restart.hidden,false);
     assert.equal(ballHeight.textContent,'0');
     assert.equal(ballPeak.textContent,best);
   });

@@ -20,6 +20,7 @@
     draw();
   }
   controls.addEventListener('pointerdown',event=>{
+    firstTap=null;
     controlPointers.add(event.pointerId);
     armPreviewUntil=0;
     draw();
@@ -178,7 +179,6 @@
     ball.setMagnet(pressed,currentGeometry?.sites.link_tcp,velocity);
     if (ball.state.held) {
       camera.reset();
-      updateRestart(0);
     }
     if (!pressed && wasHeld) {
       heightRecord.startThrow(ball.state);
@@ -393,19 +393,7 @@
   update();
   let lastBallFrame=null,lastTcp=null;
   const restart=document.getElementById('restart');
-  let restartDelay=null,firstTap=null;
-  function updateRestart(dt) {
-    if (!camera.following) restartDelay=null;
-    else if (restartDelay===null && ball.state.vz<0) {
-      // Wait 50 ms per metre at the first apex, up to one second.
-      restartDelay=Math.min(1,Math.max(0.15,(ball.state.z-ball.state.radius)*0.05));
-    }
-    // Keep the button available through bounces so an impact can't split a double tap.
-    if (restartDelay!==null) restartDelay=Math.max(0,restartDelay-dt);
-    const hidden=restartDelay!==0 || controlPointers.size>0 || ball.state.magnet;
-    if (hidden) firstTap=null;
-    if (restart.hidden!==hidden) restart.hidden=hidden;
-  }
+  let firstTap=null;
   // Safari can still smart-zoom on two taps despite touch-action: manipulation.
   // Cancel the native tap on the playfield. Grid input already uses pointer events.
   document.addEventListener('touchend',event=>{
@@ -421,7 +409,7 @@
   },{capture:true,passive:false});
   restart.addEventListener('click',tapRestart);
   function tapRestart() {
-    if (restart.hidden || controlPointers.size || ball.state.magnet) return;
+    if (controlPointers.size || ball.state.magnet) return;
     const now=performance.now();
     if (firstTap===null || now-firstTap>450) {
       firstTap=now;
@@ -434,13 +422,14 @@
     gripperVelocity={x:0,z:0};
     throwVelocity.reset();
     camera.reset();
+    impact.reset();
     heightRecord.reset();
     animator.reset();
     Object.assign(state,initialPose);
     Object.assign(ball.state,initialBall,{peakHeight:ball.state.peakHeight});
     ballRecord.hidden=true;
     ballHeight.textContent='0';
-    updateRestart(0);
+    firstTap=null;
     updateMagnetIcon();
     update();
   }
@@ -458,7 +447,6 @@
       ball.step(dt,tcp,gripperVelocity,readTilt());
       if (ball.state.held || (ball.state.vz===0 && ball.state.z<=ball.groundHeight(ball.state.x)+ball.state.radius))
         camera.reset();
-      updateRestart(dt);
       if (!wasHeld && ball.state.held) throwVelocity.reset();
       if (ball.state.held) throwVelocity.push(time,ball.state.x,ball.state.z);
       else if (wasHeld) throwVelocity.reset();
