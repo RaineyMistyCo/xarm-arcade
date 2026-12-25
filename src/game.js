@@ -131,7 +131,8 @@
     setLevel:level=>{state.j5=level;update();}
   });
   let currentGeometry;
-  const ball=window.BallPhysics.createBallPhysics();
+  const impact=window.FlightView.createImpact();
+  const ball=window.BallPhysics.createBallPhysics({onImpact:impact.start});
   const readTilt=window.Tilt.createReader(window,document.getElementById('enableTilt'));
   const throwVelocity=window.ThrowVelocity.createThrowVelocitySampler();
   const heightRecord=window.HeightRecord.createHeightRecord();
@@ -296,7 +297,15 @@
     }
     ctx.beginPath();ctx.ellipse(center.x,surfaceY(center.x)+5,radius*1.15,3,0,0,Math.PI*2);
     ctx.fillStyle=palette.page+'50';ctx.fill();
-    camera.drawTrail(ctx,sphere,center,radius,palette.gold,surfaceY(center.x));
+    const squash=impact.draw(ctx,view,radius,palette.goldLight);
+    camera.drawTrail(ctx,sphere,center,radius,palette.goldLight,surfaceY(center.x));
+    ctx.save();
+    if (squash && !sphere.held) {
+      // Anchor the visual deformation to the bottom of the ball.
+      ctx.translate(center.x,center.y+radius);
+      ctx.scale(1/(1-squash),1-squash);
+      ctx.translate(-center.x,-center.y-radius);
+    }
     const shine=ctx.createRadialGradient(
       center.x-radius*.35,center.y-radius*.4,1,center.x,center.y,radius);
     shine.addColorStop(0,palette.goldLight);
@@ -305,6 +314,7 @@
     ctx.beginPath();ctx.arc(center.x,center.y,radius,0,Math.PI*2);
     ctx.shadowColor=palette.gold;ctx.shadowBlur=6;ctx.fillStyle=shine;ctx.fill();ctx.shadowBlur=0;
     ctx.lineWidth=1.5;ctx.strokeStyle=palette.goldLight;ctx.stroke();
+    ctx.restore();
   }
 
   let armTop=0;
@@ -363,6 +373,7 @@
       gripperVelocity=Number.isFinite(dx) && Number.isFinite(dz) && Math.hypot(dx,dz)<=300 ?
         {x:dx,z:dz} : {x:0,z:0};
       const wasHeld=ball.state.held;
+      impact.advance(rawDt);
       ball.step(dt,tcp,gripperVelocity,readTilt());
       if (ball.state.held || (ball.state.vz===0 && ball.state.z<=ball.groundHeight(ball.state.x)+ball.state.radius))
         camera.reset();

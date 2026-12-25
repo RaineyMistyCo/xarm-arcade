@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 const test=require('node:test');
-const {createCamera,createGraffiti}=require('../src/flight_view');
+const {createCamera,createGraffiti,createImpact}=require('../src/flight_view');
 
 test('tracking preserves scale and returns continuously on descent across screen sizes',()=>{
   for (const [w,h] of [[375,240],[390,420],[800,560],[800,300]]) {
@@ -79,30 +79,70 @@ test('camera offset increases with speed and eases to rest at the apex',()=>{
   assert.ok(Math.abs(y(0.1)-y(-0.1))<0.2);
 });
 
-test('trail fades at the apex, reverses below it and clears on camera reset',()=>{
+test('comet trail tapers, reverses, fades at the apex and clears on reset',()=>{
   const camera=createCamera();
   const ball={vx:3,vz:20,held:false};
-  const dots=[];
-  const ctx={save(){},restore(){},beginPath(){},fill(){},
-    arc(x,y,r){dots.push({x,y,r,alpha:this.globalAlpha});}};
   function draw(vz,floor=300) {
-    dots.length=0;
-    camera.drawTrail(ctx,{...ball,vz},{x:100,y:100},10,'gold',floor);
-    return dots.length;
+    const trail={curves:[],stops:[]};
+    const ctx={save(){},restore(){},beginPath(){},fill(){},moveTo(){},translate(){},
+      rotate(angle){trail.angle=angle;},
+      createLinearGradient(x,y,length){
+        trail.length=length;
+        return {addColorStop:(offset,color)=>trail.stops.push([offset,color])};
+      },
+      bezierCurveTo(...points){trail.curves.push(points);}
+    };
+    camera.drawTrail(ctx,{...ball,vz},{x:100,y:100},10,'#fff1ad',floor);
+    return trail;
   }
-  assert.equal(draw(20),0);
+  assert.equal(draw(20).curves.length,0);
   camera.launch(ball);
-  assert.equal(draw(20),3);
-  assert.ok(dots.every(dot=>dot.y>100 && dot.x<100));
-  assert.ok(dots[0].r>dots[1].r && dots[1].r>dots[2].r);
-  assert.ok(dots[0].alpha>dots[1].alpha && dots[1].alpha>dots[2].alpha);
-  assert.equal(draw(20,110),0);
-  assert.equal(draw(4),1);
-  assert.equal(draw(0),0);
-  assert.equal(draw(-4),1);
-  assert.ok(dots[0].y<100);
-  assert.equal(draw(-20),3);
-  assert.ok(dots.every(dot=>dot.y<100));
+  const fast=draw(20);
+  assert.ok(Math.sin(fast.angle)>0 && Math.cos(fast.angle)<0);
+  assert.ok(fast.curves.length>0);
+  assert.deepEqual(fast.curves[0].slice(-2),[fast.length,0]);
+  assert.deepEqual(fast.stops.at(-1),[1,'#fff1ad00']);
+  assert.equal(draw(20,110).curves.length,0);
+  assert.ok(draw(4).length<fast.length);
+  assert.equal(draw(0).curves.length,0);
+  assert.ok(Math.sin(draw(-20).angle)<0);
   camera.reset();
-  assert.equal(draw(-20),0);
+  assert.equal(draw(-20).curves.length,0);
+});
+
+test('impact ring stays at contact, expands and fades; squash releases before it ends',()=>{
+  const impact=createImpact();
+  const rings=[];
+  const ctx={save(){},restore(){},beginPath(){},stroke(){},
+    ellipse(x,y,width){rings.push({x,y,width,opacity:this.globalAlpha});}};
+  const view={originX:200,originY:300,scale:200};
+  const draw=()=>impact.draw(ctx,view,10,'#fff1ad');
+  impact.start(0,0,.5);
+  assert.equal(draw(),0);
+  assert.equal(rings.length,0);
+  impact.start(.25,0,12);
+  assert.ok(draw()>0);
+  impact.advance(.06);
+  assert.ok(draw()<0);
+  assert.ok(rings[1].width>rings[0].width && rings[1].opacity<rings[0].opacity);
+  assert.ok(rings.every(r=>r.x===250 && r.y===300));
+  impact.advance(.17);
+  assert.equal(draw(),0);
+  assert.equal(rings.length,2);
+});
+
+test('collision reports impact speed without changing the physics',()=>{
+  const {createBallPhysics}=require('../src/ball_physics');
+  const hits=[];
+  const options={x:0.2,z:0.04,vz:-5};
+  const ball=createBallPhysics({...options,onImpact:(...hit)=>hits.push(hit)});
+  const control=createBallPhysics(options);
+  ball.step(.05,null);
+  control.step(.05,null);
+  assert.deepEqual(ball.state,control.state);
+  assert.equal(hits.length,1);
+  assert.deepEqual(hits[0].slice(0,2),[.2,0]);
+  assert.ok(hits[0][2]>5);
+  const resting=createBallPhysics({onImpact:()=>assert.fail('resting impact')});
+  resting.step(.05,null);
 });

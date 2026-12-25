@@ -133,6 +133,7 @@
           const normalSpeed=state.vx*nx+state.vz*nz;
           if (normalSpeed<0) {
             const bounce=normalSpeed< -0.25 ? 0.62 : 0;
+            if (bounce) options.onImpact?.(state.x,surface.height,-normalSpeed);
             state.vx-=(1+bounce)*normalSpeed*nx;
             state.vz-=(1+bounce)*normalSpeed*nz;
           }

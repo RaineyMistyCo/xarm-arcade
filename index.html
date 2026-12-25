@@ -5,9 +5,9 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>xArm 6</title>
 <link rel="icon" href="data:,">
-<link rel="stylesheet" href="./style.css">
+<style>html{background:#0b1018}body[hidden]{display:none}</style>
 </head>
-<body>
+<body hidden>
 <main>
   <header>
     <h1><svg viewBox="0 0 36 36" aria-hidden="true"><path d="M3 32h18M7 28h10l-1-5-5-3-3 3zM11 20l6-11m-1 15 6-12m-1-7 10 6-3 5-9-5M29 16l2 4-4 3"/><circle cx="18" cy="8" r="4"/><circle cx="12" cy="23" r="3"/></svg>xArm 6</h1>
@@ -40,20 +40,46 @@
   </section>
   <footer><span>可用姿态</span><span>触地</span><span>自身碰撞</span></footer>
 </main>
-<script src="./data/model_data.js"></script>
-<script src="./data/collision_data.js"></script>
-<script src="./src/simulator.js"></script>
-<script src="./src/grid_interaction.js"></script>
-<script src="./src/j5_wheel.js"></script>
-<script src="./src/motion_interpolation.js"></script>
-<script src="./src/tilt.js"></script>
-<script src="./src/ball_physics.js"></script>
-<script src="./src/throw_velocity.js"></script>
-<script src="./src/height_record.js"></script>
-<script src="./src/self_collision.js"></script>
-<script src="./src/grid_analysis.js"></script>
-<script src="./data/graffiti.js"></script>
-<script src="./src/flight_view.js"></script>
-<script src="./src/game.js"></script>
+<template id="assets">
+  <link rel="stylesheet" href="./style.css">
+  <script src="./data/model_data.js"></script>
+  <script src="./data/collision_data.js"></script>
+  <script src="./src/simulator.js"></script>
+  <script src="./src/grid_interaction.js"></script>
+  <script src="./src/j5_wheel.js"></script>
+  <script src="./src/motion_interpolation.js"></script>
+  <script src="./src/tilt.js"></script>
+  <script src="./src/ball_physics.js"></script>
+  <script src="./src/throw_velocity.js"></script>
+  <script src="./src/height_record.js"></script>
+  <script src="./src/self_collision.js"></script>
+  <script src="./src/grid_analysis.js"></script>
+  <script src="./data/graffiti.js"></script>
+  <script src="./src/flight_view.js"></script>
+  <script src="./src/game.js"></script>
+</template>
+<script>
+  // One cache key per page load, even when Pages serves a cached HTML shell.
+  const assets=document.getElementById('assets').content;
+  const version=location.protocol==='file:' ? '' : '?v='+Date.now();
+  const theme=document.createElement('link');
+  theme.rel='stylesheet';
+  theme.href=assets.querySelector('link').getAttribute('href')+version;
+  theme.onload=()=>{
+    // The renderer reads the CSS palette during initialization.
+    for (const source of assets.querySelectorAll('script')) {
+      const script=document.createElement('script');
+      script.async=false;
+      script.src=source.getAttribute('src')+version;
+      document.body.append(script);
+    }
+    document.body.hidden=false;
+  };
+  theme.onerror=()=>{
+    if (version && theme.href.endsWith(version)) theme.href=theme.href.split('?')[0];
+    else document.body.hidden=false;
+  };
+  document.head.append(theme);
+</script>
 </body>
 </html>

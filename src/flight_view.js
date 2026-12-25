@@ -31,24 +31,63 @@
       if (!following || ball.held || Math.abs(ball.vz)<=1) return;
       const speed=Math.hypot(ball.vx,ball.vz);
       const strength=Math.min(1,(Math.abs(ball.vz)-1)/16);
+      const dx=-ball.vx/speed, dy=ball.vz/speed;
+      const clearance=dy>0 ? (floorY-center.y-radius*.7)/dy : Infinity;
+      const length=Math.min(radius*(1+7*strength),clearance);
+      if (length<=radius) return;
+
       ctx.save();
-      ctx.fillStyle=color;
-      for (let i=0;i<3;i++) {
-        const opacity=Math.min(1,strength*3-i);
-        if (opacity<=0) break;
-        const distance=radius*(1.5+i*(1+strength));
-        const x=center.x-distance*ball.vx/speed;
-        const y=center.y+distance*ball.vz/speed;
-        const dotRadius=radius*(0.6-i*0.15);
-        if (y+dotRadius>floorY) break;
-        ctx.globalAlpha=opacity*(0.35-i*0.11);
+      ctx.translate(center.x,center.y);
+      ctx.rotate(Math.atan2(dy,dx));
+      const light=ctx.createLinearGradient(0,0,length,0);
+      light.addColorStop(0,color);
+      light.addColorStop(.45,color+'80');
+      light.addColorStop(1,color+'00');
+      ctx.fillStyle=light;
+      // Nested, translucent tapers soften the edge without a blur filter.
+      const opacity=Math.sqrt(strength)*Math.min(1,length/radius-1);
+      for (let i=0;i<6;i++) {
+        const w=radius*(.96-i*.13);
+        ctx.globalAlpha=.12*opacity;
         ctx.beginPath();
-        ctx.arc(x,y,dotRadius,0,2*Math.PI);
+        ctx.moveTo(0,-w);
+        ctx.bezierCurveTo(length*.3,-w,length*.65,-w*.15,length,0);
+        ctx.bezierCurveTo(length*.65,w*.15,length*.3,w,0,w);
         ctx.fill();
       }
       ctx.restore();
     }
     return {launch,reset,view,drawTrail};
+  }
+
+  function createImpact() {
+    let hit=null;
+    function start(x,z,speed) {
+      if (speed<1) return;
+      hit={x,z,age:0,strength:Math.min(1,speed/12)};
+    }
+    function advance(dt) {
+      if (hit && (hit.age+=dt)>=.22) hit=null;
+    }
+    function draw(ctx,view,radius,color) {
+      if (!hit) return 0;
+      const {x,z,age,strength}=hit;
+      const progress=age/.22;
+      const spread=radius*(.8+2.8*(1-(1-progress)**2)*strength);
+      ctx.save();
+      ctx.strokeStyle=color;
+      ctx.lineWidth=Math.max(1,radius*.12);
+      ctx.globalAlpha=.42*strength*(1-progress)**2;
+      ctx.beginPath();
+      ctx.ellipse(view.originX+x*view.scale,view.originY-z*view.scale,
+        spread,spread*.18,0,0,Math.PI*2);
+      ctx.stroke();
+      ctx.restore();
+      // Brief compression, then a smaller stretch as the ball leaves the floor.
+      const t=Math.min(1,age/.12);
+      return strength*.19*Math.cos(t*Math.PI*1.5)*(1-t)**2;
+    }
+    return {start,advance,draw};
   }
 
   function createGraffiti(entries=[],makeImage=()=>new Image()) {
@@ -80,5 +119,5 @@
     };
   }
 
-  return {createCamera,createGraffiti};
+  return {createCamera,createImpact,createGraffiti};
 });

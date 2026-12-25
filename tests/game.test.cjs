@@ -52,8 +52,11 @@ for (const pointerType of ['mouse', 'touch']) {
     };
     scope.window = scope;
     vm.createContext(scope);
-    for (const [,path] of html.matchAll(/script src="([^"]+)"/g))
+    const files=loadAssets(html,pointerType==='mouse' ? 'file:' : 'https:',123);
+    for (const source of files.scripts) {
+      const path=source.src.split('?')[0];
       vm.runInContext(read(path), scope, {filename:path});
+    }
     for (const type of ['selectstart','contextmenu','copy']) {
       let prevented=false;
       scope.document.events[type]({preventDefault(){ prevented=true; }});
@@ -105,3 +108,37 @@ for (const pointerType of ['mouse', 'touch']) {
     assert.ok(Number(ballPeak.textContent)>=peak);
   });
 }
+
+
+function loadAssets(html,protocol,time) {
+  const template=html.match(/<template id="assets">([\s\S]*?)<\/template>/)[1];
+  const content={
+    querySelector:()=>({getAttribute:()=>template.match(/href="([^"]+)"/)[1]}),
+    querySelectorAll:()=>Array.from(template.matchAll(/script src="([^"]+)"/g),
+      ([,src])=>({getAttribute:()=>src}))
+  };
+  const scripts=[];
+  let style;
+  const document={
+    getElementById:()=>({content}), createElement:()=>({}),
+    head:{append:link=>{style=link;}},
+    body:{hidden:true,append:script=>scripts.push(script)}
+  };
+  const loader=html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  vm.runInNewContext(loader,{document,location:{protocol},Date:{now:()=>time}});
+  assert.equal(scripts.length,0);
+  style.onload();
+  assert.ok(scripts.length>0 && scripts.every(script=>script.async===false));
+  assert.equal(document.body.hidden,false);
+  return {style,scripts};
+}
+
+test('refresh changes all asset URLs together and offline paths stay local',()=>{
+  const html=readFileSync(join(__dirname,'..','index.html'),'utf8');
+  for (const [protocol,time,suffix] of [['https:',123,'?v=123'],['https:',456,'?v=456'],['file:',789,'']]) {
+    const {style,scripts}=loadAssets(html,protocol,time);
+    assert.equal(style.href,'./style.css'+suffix);
+    assert.equal(scripts.at(-1).src,'./src/game.js'+suffix);
+    assert.ok(scripts.every(script=>script.src.endsWith('.js'+suffix)));
+  }
+});
